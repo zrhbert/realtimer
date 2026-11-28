@@ -5,7 +5,6 @@
 /*****************************************************************************/
 
 #define RTMVERSION "V 5"
-#define RTMDATE "__DATE__ __TIME__"
 
 
 #include "import.h"
@@ -128,9 +127,9 @@ GLOBAL VOID mabout (WORD title)
 		
 	if (window != NULL)
 	{
-		sprintf(s, "%-20s", RTMDATE);
-		set_ptext (about, ABOVERDA, s);
 		sprintf(s, "%-20s", __DATE__);
+		set_ptext (about, ABOVERDA, s);
+		sprintf(s, "%-20s", __TIME__);
 		set_ptext (about, ABOCOMPILE, s);
 		sprintf(s, "%-20s", RTMVERSION);
 		set_ptext (about, ABOVERNR, s);

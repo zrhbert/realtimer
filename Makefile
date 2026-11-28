@@ -122,7 +122,7 @@ RTM_UNUSED_SRCS = \
 
 OBJS = $(patsubst src/%.c,$(BUILD_DIR)/%.o,$(SRCS))
 
-.PHONY: all clean st test test-tt
+.PHONY: all clean st test test-tt force-build-date
 
 all: $(TARGET) $(TARGET_DEBUG)
 
@@ -156,6 +156,16 @@ $(BUILD_DIR)/regtest.prg: $(TEST_OBJS) $(TEST_APP_OBJS)
 
 $(BUILD_DIR)/test-%.o: tests/%.c | $(BUILD_DIR)
 	$(CC) $(CFLAGS) -c $< -o $@
+
+# Refresh the About timestamp whenever another application object changes.
+$(BUILD_DIR)/menu.o: src/menu.c $(filter-out $(BUILD_DIR)/menu.o,$(OBJS)) | $(BUILD_DIR)
+	$(info Compiling $<)
+	$(CC) $(CFLAGS) -c $< -o $@
+
+ifeq ($(wildcard $(TARGET)),)
+$(BUILD_DIR)/menu.o: force-build-date
+endif
+force-build-date:
 
 $(TARGET): $(OBJS)
 	$(info Linking $(TARGET))

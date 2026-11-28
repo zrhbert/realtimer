@@ -55,7 +55,7 @@ static TEDINFO rs_tedinfo[] =
   "XXXXXX",
   IBM  , 0, TE_LEFT , 0x1180, 0, -1, 7, 15,
   " 12.12.1992",
-  "compiliert: ___________",
+  "Build-Zeit: ___________",
   "XXXXXXXXXXX",
   SMALL, 0, TE_LEFT , 0x1180, 0, -1, 12, 24,
   "MidiShare (c) 1993 GRAME",

@@ -2,6 +2,8 @@
 #define menu_normal test_menu_normal
 #define find_top test_find_top
 #define hndl_alert test_hndl_alert
+#define search_window test_menu_search_window
+#define open_dialog test_menu_open_dialog
 #include "../src/menu.c"
 
 static WINDOW window;
@@ -9,6 +11,16 @@ static RTMCLASS module;
 static RTMCLASSP modules[1];
 static int help_calls, fallback_calls, alert_count;
 static BOOLEAN help_succeeds;
+
+WINDOWP test_menu_search_window (WORD class, WORD mode, WORD icon)
+{
+	return &window;
+}
+
+BOOLEAN test_menu_open_dialog (WORD icon)
+{
+	return TRUE;
+}
 
 BOOLEAN test_is_state (OBJECT *tree, WORD object, UWORD state)
 {
@@ -46,6 +58,27 @@ static BOOLEAN fallback_help (WINDOWP target, WORD icon)
 int test_menu (FILE *out)
 {
 	int failures = 0;
+	OBJECT about_tree[12] = {0};
+	TEDINFO fields[12] = {0};
+	char text[12][12] = {{0}};
+	OBJECT *saved_about = about;
+	int i;
+
+	for (i = 0; i < 12; i++)
+	{
+		about_tree[i].ob_spec.tedinfo = &fields[i];
+		fields[i].te_ptext = text[i];
+		fields[i].te_txtlen = sizeof (text[i]);
+	}
+	about = about_tree;
+	mabout (MDESK);
+	if (strncmp (text[ABOVERDA], __DATE__, 11) != 0 ||
+	    strncmp (text[ABOCOMPILE], __TIME__, 8) != 0)
+	{
+		fputs ("FAIL About build date and time\n", out);
+		failures++;
+	}
+	about = saved_about;
 
 	window.opened = 1;
 	window.module = &module;
