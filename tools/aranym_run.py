@@ -42,9 +42,10 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE = os.path.dirname(HERE)
 OUT = os.path.join(WORKSPACE, "build", "aranym")
+TMP = os.path.join("/", "tmp")
 IMAGE = os.path.join(OUT, "drive_c.img")
 CONFIG = os.path.join(OUT, "config")
-MIDI_OUT = os.path.join(OUT, "midi-out.bin")
+MIDI_OUT = os.path.join("/tmp", "aranym-midi-out.fifo")
 LOG = os.path.join(OUT, "aranym.log")
 
 # IDE geometry for a 64 MB disk; ARAnyM needs it to match the image size.
@@ -254,7 +255,7 @@ def sync(prg, with_data, fvdi, size, hostfs):
         run(["hdiutil", "detach", dev])
 
 
-def write_config(emutos, fast_ram, size, hostfs):
+def write_config(emutos, fast_ram, size, hostfs, refresh):
     # A large window would grow off screen from ARAnyM's centred 640x480 start.
     window_pos = "0,0" if size else "center"
     hostfs_drive = f"{HOSTFS_DRIVE} = {WORKSPACE}" if hostfs else ""
@@ -292,6 +293,7 @@ FullScreen = No
 BootColorDepth = 1
 VidelMonitor = 0
 WindowPos = {window_pos}
+VidelRefresh = {refresh}
 
 [TOS]
 Cookie_MCH = 50000
@@ -348,7 +350,12 @@ def main():
                     help="folder with auto/fvdi.prg, gemsys/aranym.sys and, for --hostfs, "
                          "auto/betados.prg and auto/hostfs.dos "
                          "(default: ~/Documents/aranym_files/drive_c)")
+    ap.add_argument("--refresh", type=int, default=1,
+                    help="repaint the window every N 50 Hz VBLs (default: 1 = 50 Hz; "
+                         "ARAnyM's own default is 2 = 25 Hz)")
     a = ap.parse_args()
+    if not 1 <= a.refresh <= 200:
+        sys.exit("--refresh must be between 1 and 200")
 
     size = screen_size(a.screen)
     fvdi = find_files(a.drivers, FVDI_FILES) if size else None
@@ -384,10 +391,11 @@ def main():
     else:
         print("Synced", a.prg, "and resources" + (", SETUPS and INFOS" if fresh else ""))
     print("Screen:", "%dx%d, 256 colours (fVDI)" % size if size else "640x480 mono")
+    print("Midi:", {MIDI_OUT})
     if a.sync_only:
         return
 
-    write_config(os.path.abspath(a.emutos), a.fast_ram, size, hostfs)
+    write_config(os.path.abspath(a.emutos), a.fast_ram, size, hostfs, a.refresh)
     print("Starting", os.path.basename(app), "- log:", os.path.relpath(LOG, WORKSPACE))
     with open(LOG, "w") as log:
         subprocess.Popen([app_binary(app), "--config", CONFIG], cwd=OUT,

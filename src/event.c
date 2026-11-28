@@ -176,9 +176,29 @@ GLOBAL VOID hndl_mesag (WORD *msgbuff)
 
 /*****************************************************************************/
 
+LOCAL LONG read_hz_200 (VOID)
+
+{
+  return *(volatile LONG *)0x4BAL;      /* _hz_200, nur im Supervisor-Modus */
+} /* read_hz_200 */
+
+/*****************************************************************************/
+
 GLOBAL VOID hndl_timer (LONG millisecs)
 
 {
+  /* Die AES rundet MILLISECS auf ganze Ticks (20 ms) auf; die Fenster-Timer
+     zählen deshalb die tatsächlich vergangene Zeit (_hz_200, 5 ms), nicht
+     die angeforderte. */
+  LOCAL BOOLEAN started = FALSE;
+  LOCAL ULONG   last;
+  ULONG         now = (ULONG)Supexec (read_hz_200);
+
+  if (started)
+    millisecs = (LONG)(now - last) * 5L;
+  started = TRUE;
+  last    = now;
+
   if (millisecs == 0) millisecs = 1;    /* Mindestens 1 Millisekunde vergangen */
 
   timer_all (millisecs);

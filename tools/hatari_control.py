@@ -158,9 +158,39 @@ class Session:
             cmd += ["--zoom", str(a.zoom)]
         if a.debugger:
             cmd += ["--parse", os.path.join(a.sdk, "hatari", "db.ini")]
+        cmd += self.midi_args()
         cmd += shlex.split(a.hatari_opts) if a.hatari_opts else []
         cmd.append(os.path.join(WORKSPACE, a.prg))
         return cmd
+
+    def midi_args(self):
+        """This Hatari is built with PortMidi, which only has --midi <bool>;
+        the device names live in the config file ([Midi] sMidiIn/OutPortName,
+        matched against CoreMIDI port names, prefix is enough). Write a copy
+        of the saved user config with that section and pass it with -c, so
+        the run otherwise behaves like a plain launch."""
+        a = self.args
+        if not (a.midi_in or a.midi_out):
+            return []
+        text = ""
+        user = os.path.expanduser("~/Library/Application Support/Hatari/hatari.cfg")
+        if os.path.exists(user):
+            with open(user, encoding="utf-8", errors="replace") as f:
+                keep, skip = [], False
+                for line in f.read().splitlines():
+                    if line.strip().startswith("["):
+                        skip = line.strip().lower() == "[midi]"
+                    if not skip:
+                        keep.append(line)
+            text = "\n".join(keep) + "\n"
+        text += ("\n[Midi]\nbEnableMidi = TRUE\n"
+                 "sMidiInPortName = %s\nsMidiOutPortName = %s\n"
+                 % (a.midi_in or "Off", a.midi_out or "Off"))
+        path = os.path.join(WORKSPACE, "build", "hatari-midi.cfg")
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        with open(path, "w", encoding="utf-8") as f:
+            f.write(text)
+        return ["-c", path, "--midi", "on"]
 
     def start(self):
         os.makedirs(self.shots, exist_ok=True)
@@ -383,6 +413,10 @@ def main():
     ap.add_argument("--screenshot-dir", default=os.path.join(WORKSPACE, "build", "hatari-shots"))
     ap.add_argument("--log", default=os.path.join(WORKSPACE, "build", "hatari.log"))
     ap.add_argument("--socket", default="/tmp/realtimer-hatari-%d.sock" % os.getpid())
+    ap.add_argument("--midi-in", default="", metavar="PORT",
+                    help="MIDI input: a CoreMIDI port name or prefix, e.g. 'IAC Driver Bus 1'")
+    ap.add_argument("--midi-out", default="", metavar="PORT",
+                    help="MIDI output: a CoreMIDI port name or prefix")
     ap.add_argument("--connect-timeout", type=int, default=30)
     ap.add_argument("--script", help="file with one command per line")
     ap.add_argument("-c", "--commands", help="commands separated by ';'")

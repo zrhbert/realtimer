@@ -2343,7 +2343,8 @@ GLOBAL VOID timer_all (LONG milli)
 		/* Hoechstens EIN Zeitereignis pro Aufruf, Rueckstand verfaellt:
 			die Timer dienen nur der Anzeige, und das alte Aufholen liess
 			ein Fenster mit milli=1 bis zu zehnmal pro Ereignisschleife
-			neu zeichnen (Ereignis-Raster MILLISECS=10). */
+			neu zeichnen. milli ist die seit dem letzten MU_TIMER
+			tatsaechlich vergangene Zeit (hndl_timer). */
       if (window->count >= window->milli)    /* Zeitereignis eingetreten */
       {
         window->count = 0;

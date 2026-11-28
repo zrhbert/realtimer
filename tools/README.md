@@ -60,6 +60,11 @@ are copied from `--drivers` (default `~/Documents/aranym_files/drive_c`,
 which has `auto/fvdi.prg` and `gemsys/aranym.sys`); without them the
 launcher falls back to 640×480.
 
+Refresh rate: ARAnyM's VBL is fixed at 50 Hz, and it repaints the host window
+(including the fVDI screen) every `VidelRefresh` VBLs. ARAnyM's default of
+2 gives 25 Hz; the launcher sets 1 (50 Hz, the maximum). `--refresh N`
+chooses another divider, e.g. `--refresh 2` to save host CPU.
+
 Running from the workspace: with `--hostfs`, Realtimer runs from the working
 tree instead of from a copy, like the GEMDOS drive under Hatari:
 
