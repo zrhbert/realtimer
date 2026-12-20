@@ -111,6 +111,7 @@ typedef struct window
   OBJECT  *menu;                          /* Menüzeile für Fenster */
   WORD    first_menu;                     /* Erstes angezeigtes Menü */
   VOID 	 *module;								/* Modulzeiger für RTM-Module */
+  VOID    *setup_baseline;                       /* Editable setup field snapshot */
   LIST_P	 dispobjs;								/* Eine Liste von Display-Objekten */
   VOID    (*updt_menu) _((WINDOWP window));             /* Menü auf neuen Stand bringen */
   VOID    (*hndl_menu) _((WINDOWP window, WORD title, WORD item)); /* Menü-Handler */
@@ -180,6 +181,8 @@ GLOBAL BOOLEAN open_window    _((WINDOWP window));
 GLOBAL VOID    close_window   _((WINDOWP window));
 GLOBAL VOID    close_top      _((VOID));
 GLOBAL VOID    close_all      _((BOOLEAN delete, BOOLEAN close_desk));
+GLOBAL BOOLEAN close_all_checked _((BOOLEAN delete, BOOLEAN close_desk));
+GLOBAL BOOLEAN setup_dialogs_check _((VOID));
 GLOBAL VOID    draw_window    _((WINDOWP window));
 GLOBAL VOID    draw_dispobjs  _((WINDOWP window));
 GLOBAL BOOLEAN update_dispobjs _((WINDOWP window));

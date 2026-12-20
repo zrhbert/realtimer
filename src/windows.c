@@ -587,6 +587,7 @@ GLOBAL VOID delete_window (WINDOWP window)
         opened = window->opened;
       } /* while */
 
+      setup_dialog_free (window);
 		/* Liste der Display-Objekte durchgehen und delete aufrufen */
 		header = window->dispobjs;
 		element = list_next(header);
@@ -632,6 +633,7 @@ GLOBAL BOOLEAN open_window (WINDOWP window)
 
     if (window->opened == 0)
     {
+      setup_dialog_snapshot (window);
       if (window->class != DESK)
       {
         wind_calc (WC_BORDER, window->kind,
@@ -762,6 +764,9 @@ GLOBAL VOID close_window (WINDOWP window)
   if (window != NULL)
   {
     cont = (window->test != NULL) ? (*window->test) (window, DO_CLOSE) : TRUE;
+    if (cont && !setup_dialog_close (window)) return;
+    if (cont && window->class == class_desk && !deskacc && window->menu &&
+        !setup_dialogs_check ()) return;
 
     if (cont)                                       /* Weitermachen */
     {
@@ -855,12 +860,21 @@ GLOBAL VOID close_top (VOID)
 /* Schließe/Lösche alle Fenster                                              */
 /*****************************************************************************/
 
-GLOBAL VOID close_all (BOOLEAN delete, BOOLEAN close_desk)
+GLOBAL BOOLEAN setup_dialogs_check (VOID)
+{
+  WORD i;
+  for (i = 0; i < top; i++)
+    if (windows[i]->opened > 0 && !setup_dialog_close (windows[i])) return FALSE;
+  return TRUE;
+}
+
+GLOBAL BOOLEAN close_all_checked (BOOLEAN delete, BOOLEAN close_desk)
 
 {
   WINDOWP 	window;
-  WORD    	x, bound, newtop;
+  WORD    	x, bound, newtop, opened;
   RTMCLASSP module;
+  BOOLEAN ok = TRUE;
 
   if (top > 0)
   {
@@ -888,15 +902,30 @@ GLOBAL VOID close_all (BOOLEAN delete, BOOLEAN close_desk)
 
     while ((top > bound) && (windows [bound]->opened > 0))
     {
-	      close_window (windows [bound]);                      /* Schließe Fenster */
+	      window = windows[bound];
+	      opened = window->opened;
+	      close_window (window);
+	      if (window->opened == opened) { ok = FALSE; break; }
 	 } /* while */	
 
-    if (delete)
-      while (top > bound) delete_window (windows [bound]); /* Lösche Fenster */
+    if (delete && ok)
+      while (top > bound)
+      {
+        window = windows[bound];
+        opened = top;
+        delete_window (window);
+        if (top == opened) { ok = FALSE; break; }
+      }
 
     wind_update (END_UPDATE);                              /* Aktionen zulassen */
   } /* if */
+  return ok;
 } /* close_all */
+
+GLOBAL VOID close_all (BOOLEAN delete, BOOLEAN close_desk)
+{
+  close_all_checked (delete, close_desk);
+}
 
 /*****************************************************************************/
 /* Zeichne Fensterinhalt                                                     */
@@ -1938,7 +1967,7 @@ GLOBAL VOID click_window (WINDOWP window, MKINFO *mk)
       if (window->flags & WI_DLCLOSE)
       {
         undo_state (window->object, next, SELECTED);
-        close_window (window);
+        if (!setup_dialog_action (window, next)) close_window (window);
       } /* if */
       else
         if (! cont)
@@ -2237,7 +2266,7 @@ GLOBAL BOOLEAN key_window (WINDOWP window, MKINFO *mk)
         if (window->flags & WI_DLCLOSE)
         {
           undo_state (window->object, next, SELECTED);
-          close_window (window);
+          if (!setup_dialog_action (window, next)) close_window (window);
         } /* if */
         else
           if (! cont)

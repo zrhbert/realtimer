@@ -949,7 +949,7 @@ GLOBAL VOID hndl_menu (WINDOWP window, WORD title, WORD item)
 		   break;
 #endif
 		 case MQUIT   :
-		 	if (hndl_alert(ERR_QUIT) == 2)
+			if (hndl_alert(ERR_QUIT) == 2 && setup_dialogs_check ())
 		   {
 		   	done = TRUE;
 		      called_by [0] = EOS;  /* Programm ganz beenden */

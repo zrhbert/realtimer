@@ -1352,20 +1352,8 @@ PRIVATE VOID dsetup (WINDOWP refwindow)
 
 PRIVATE RTMCLASSP define_setup (WINDOWP window, RTMCLASSP refmodule)
 {
-    RTMCLASSP module = NULL;
-	
-    {
-		module = create_module(module_name, instance_count);
-		/* Informationen kopieren */
-		mem_move (module, refmodule, (UWORD)sizeof (RTMCLASS));
-		window->click    = click_setup;
-		module->apply		= 0;
-		module->reset		= 0;
-		module->precalc	= 0;
-		module->object_type	= MODULE_OTHER;
-		sprintf(module->object_name, "PUF Setups");
-	} /* if */
-	return module;
+	window->click = click_setup;
+	return refmodule;
 } /* define_setup */
 
 /*****************************************************************************/

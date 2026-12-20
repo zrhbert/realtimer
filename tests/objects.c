@@ -2,16 +2,25 @@
 #define redraw_window test_setup_redraw_window
 #define get_border test_setup_get_border
 #define mem_alloc test_setup_mem_alloc
+#define open_alert test_setup_open_alert
+#define daktstatus test_setup_daktstatus
+#define set_daktstat test_setup_set_daktstat
+#define close_daktstat test_setup_close_daktstat
 #include "../src/objects.c"
 #undef draw_object
 #undef redraw_window
 #undef get_border
 #undef mem_alloc
+#undef open_alert
+#undef daktstatus
+#undef set_daktstat
+#undef close_daktstat
 
 extern VOID draw_object (WINDOWP window, WORD object);
 extern VOID redraw_window (WINDOWP window, CONST RECT *area);
 extern VOID get_border (WINDOWP window, WORD object, RECT *border);
 extern VOID *mem_alloc (LONG size);
+extern WORD open_alert (BYTE *message);
 
 typedef struct
 {
@@ -35,6 +44,36 @@ static RTMCLASS module;
 static WINDOW window;
 static int observing, grouped_regions, fail_allocation;
 static int draws[7], regions[7], region_widths[7];
+static int alert_choice, setup_alerts;
+static char action_text[16] = "1";
+static char setup_alert_text[128];
+static SETUP *action_edited;
+
+VOID test_setup_daktstatus (const BYTE *title, const BYTE *text) {}
+VOID test_setup_set_daktstat (WORD percent) {}
+VOID test_setup_close_daktstat (VOID) {}
+
+static VOID action_get_dbox (RTMCLASSP target)
+{
+	action_edited->dummy = (VOID *)(LONG)atoi (action_text);
+}
+
+static VOID action_set_dbox (RTMCLASSP target)
+{
+	sprintf (action_text, "%ld", (LONG)action_edited->dummy);
+}
+
+WORD test_setup_open_alert (BYTE *message)
+{
+	if (observing)
+	{
+		setup_alerts++;
+		strncpy (setup_alert_text, message, sizeof (setup_alert_text) - 1);
+		setup_alert_text[sizeof (setup_alert_text) - 1] = 0;
+		return alert_choice;
+	}
+	return open_alert (message);
+}
 
 VOID *test_setup_mem_alloc (LONG size)
 {
@@ -111,6 +150,7 @@ static int draw_count (VOID)
 int test_objects (FILE *out)
 {
 	int failures = 0;
+	WINDOW other_window = {0};
 
 	memset (tree, 0, sizeof (tree));
 	memset (fields, 0, sizeof (fields));
@@ -267,6 +307,171 @@ int test_objects (FILE *out)
 		failures++;
 	}
 	fail_allocation = FALSE;
+	module.window = &other_window;
+	window.scroll.w = 12;
+	window.scroll.h = 8;
+	edited.modified = FALSE;
+	clear_draws ();
+	set_nr_obj (&window, 1);
+	if (!regions[0] || region_widths[0] != 12)
+	{
+		fputs ("FAIL separate setup dialog redraws after preset navigation\n", out);
+		failures++;
+	}
+	module.window = &window;
 	observing = FALSE;
+	return failures;
+}
+
+int test_setup_actions (FILE *out)
+{
+	static char apply[] = "~OK", undo[] = "~Abbruch";
+	OBJECT controls[4] = {0};
+	TEDINFO field = {0};
+	EDIT active = {0}, editing = {0};
+	SETUP active_setup = {0}, editing_setup = {0};
+	WINDOW dialog = {0};
+	RTMCLASS owner = {0};
+	WORD failures = 0;
+	action_edited = &editing_setup;
+	editing_setup.dummy = (VOID *)1L;
+	active_setup.dummy = (VOID *)1L;
+	strcpy (action_text, "1");
+	controls[0].ob_type = G_BOX;
+	controls[1].ob_type = G_FTEXT;
+	controls[1].ob_flags = EDITABLE;
+	controls[1].ob_spec.tedinfo = &field;
+	field.te_ptext = action_text;
+	field.te_txtlen = sizeof (action_text);
+	controls[2].ob_type = controls[3].ob_type = G_BUTTON;
+	controls[2].ob_flags = SELECTABLE | DEFAULT;
+	controls[2].ob_spec.free_string = apply;
+	controls[3].ob_flags = SELECTABLE | UNDO_FLAG | LASTOB;
+	controls[3].ob_spec.free_string = undo;
+	active.setup = &active_setup;
+	editing.setup = &editing_setup;
+	owner.actual = &active;
+	owner.edited = &editing;
+	strcpy (owner.object_name, "PUF_1");
+	owner.setup_length = sizeof (SETUP);
+	owner.get_dbox = action_get_dbox;
+	owner.set_dbox = action_set_dbox;
+	owner.get_edit = get_edit_obj;
+	owner.set_edit = set_edit_obj;
+	owner.window = &dialog;
+	dialog.module = &owner;
+	dialog.object = controls;
+	dialog.flags = WI_MODELESS;
+	dialog.opened = 0;
+	observing = TRUE;
+	alert_choice = 3;
+	setup_alerts = 0;
+	setup_dialog_snapshot (&dialog);
+	if (strcmp (controls[2].ob_spec.free_string, "Apply") ||
+	    strcmp (controls[3].ob_spec.free_string, "Undo") ||
+	    (controls[2].ob_type >> 8) != 1 || (controls[3].ob_type >> 8) != 1 ||
+	    !setup_dialog_action (&dialog, 2) || !setup_dialog_action (&dialog, 3))
+	{
+		fputs ("FAIL setup Apply/Undo labels and actions\n", out);
+		failures++;
+	}
+	strcpy (action_text, "2");
+	if (setup_dialog_close (&dialog) || setup_alerts != 1)
+	{
+		fputs ("FAIL setup typed field warns and Keep editing cancels close\n", out);
+		failures++;
+	}
+	if (strstr (setup_alert_text, "[0|1|3|0][]") == NULL ||
+	    strstr (setup_alert_text, "[Apply&close|Discard|Keep editing]") == NULL ||
+	    strstr (setup_alert_text, "PUF_1: Setup wurde ge\204ndert.") == NULL)
+	{
+		fputs ("FAIL setup warning uses complete alert format and short buttons\n", out);
+		failures++;
+	}
+	alert_choice = 2;
+	if (!setup_dialog_close (&dialog) || setup_alerts != 2 || strcmp (action_text, "1"))
+	{
+		fputs ("FAIL setup Discard allows close\n", out);
+		failures++;
+	}
+	setup_dialog_snapshot (&dialog);
+	strcpy (action_text, "3");
+	alert_choice = 1;
+	if (!setup_dialog_close (&dialog) || setup_alerts != 3 || setup_dialog_close (&dialog) == FALSE)
+	{
+		fputs ("FAIL setup Apply and close is not repeated\n", out);
+		failures++;
+	}
+	dialog.exit_obj = 2;
+	strcpy (action_text, "4");
+	set_ok_obj (&dialog);
+	if ((LONG)active_setup.dummy != 4 || dialog.flags & WI_DLCLOSE ||
+	    setup_dialog_dirty (&dialog))
+	{
+		fputs ("FAIL setup Apply leaves dialog open and updates active settings\n", out);
+		failures++;
+	}
+	strcpy (action_text, "5");
+	dialog.exit_obj = 3;
+	set_cancel_obj (&dialog);
+	if ((LONG)active_setup.dummy != 4 || strcmp (action_text, "4") ||
+	    dialog.flags & WI_DLCLOSE || setup_dialog_dirty (&dialog))
+	{
+		fputs ("FAIL setup Undo restores active settings and stays open\n", out);
+		failures++;
+	}
+	setup_dialog_free (&dialog);
+	observing = FALSE;
+	return failures;
+}
+
+int test_setup_files (FILE *out)
+{
+	RTMCLASS owner = {0};
+	EDIT active = {0}, editing = {0};
+	SETUP active_setup = {0}, editing_setup = {0}, standard = {0};
+	WORD failures = 0;
+	remove ("SETFILE.TST");
+	standard.dummy = (VOID *)3L;
+	active_setup.dummy = (VOID *)7L;
+	active.setup = &active_setup;
+	editing.setup = &editing_setup;
+	owner.actual = &active;
+	owner.edited = &editing;
+	owner.standard = &standard;
+	owner.setup_length = sizeof (SETUP);
+	owner.max_setups = 4;
+	owner.location = SETUPS_EXTERN;
+	strcpy (owner.file_name, "SETFILE.TST");
+	strcpy (owner.file_version, "TEST V 1.00\n");
+	if (!get_setnr_obj (&owner, 1) || !(owner.file_status & FILE_OPENED))
+	{
+		fputs ("FAIL external setup store creates a missing default file\n", out);
+		failures++;
+	}
+	active_setup.dummy = (VOID *)9L;
+	if (!set_setnr_obj (&owner, 1) || (LONG)active_setup.dummy != 7)
+	{
+		fputs ("FAIL external setup recall reads stored values\n", out);
+		failures++;
+	}
+	if (!save_obj (&owner, NULL, FALSE))
+	{
+		fputs ("FAIL external setup save\n", out);
+		failures++;
+	}
+	if (!load_obj (&owner, NULL, FALSE))
+	{
+		fputs ("FAIL external setup load\n", out);
+		failures++;
+	}
+	if (!set_setnr_obj (&owner, 1) ||
+	    (LONG)active_setup.dummy != 7)
+	{
+		fputs ("FAIL external setup save/load persists stored values\n", out);
+		failures++;
+	}
+	if (owner.file_pointer && (owner.file_status & FILE_OPENED)) fclose (owner.file_pointer);
+	remove ("SETFILE.TST");
 	return failures;
 }

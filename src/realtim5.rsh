@@ -3300,7 +3300,7 @@ static OBJECT rs_object[] =
   NONE, OUTLINED, (LONG)0x00021100L,
   0x0000, 0x0000, 0x0033, 0x0022,
   FDESKINF,       -1,       -1, G_STRING  ,   /* Object 1 FDESKNAM */
-  NONE, NORMAL, (LONG)" RTM 4.0 ",
+  NONE, NORMAL, (LONG)" Realtimer ",
   0x0001, 0x0001, 0x0009, 0x0001,
   FGRAFNAM,       -1,       -1, G_STRING  ,   /* Object 2 FDESKINF */
   NONE, NORMAL, (LONG)" Infozeile",

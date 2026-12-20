@@ -110,11 +110,24 @@ typedef struct
 	WORD redraw;
 } DIALOG_SNAPSHOT;
 
+typedef struct
+{
+	WORD object;
+	CHAR *text;
+} SETUP_FIELD;
+
+typedef struct
+{
+	WORD count;
+	SETUP_FIELD field[1];
+} SETUP_BASELINE;
+
 /****** VARIABLES ************************************************************/
 
 /****** FUNCTIONS ************************************************************/
 LOCAL WORD find_moduleslot	_((RTMCLASSP module));
 LOCAL VOID box 				_((WINDOWP window, BOOLEAN grow));
+PRIVATE VOID update_setup_dialog_at (RTMCLASSP module, WINDOWP window);
 
 /****** FUNCTIONS ************************************************************/
 PRIVATE TEDINFO *dialog_ted (CONST OBJECT *object)
@@ -147,6 +160,138 @@ PRIVATE CHAR *dialog_text (CONST OBJECT *object)
 	}
 }
 
+GLOBAL BOOLEAN setup_dialog_window (WINDOWP window)
+{
+	RTMCLASSP module = Module(window);
+	return window && (window->flags & (WI_MODAL | WI_MODELESS)) &&
+	       window->object && module && module->actual && module->edited &&
+	       module->get_dbox && module->set_dbox;
+}
+
+PRIVATE BOOLEAN setup_button (OBJECT *object, CONST CHAR *label)
+{
+	CHAR *text;
+	if (OB_TYPE (object, 0) != G_BUTTON || !(object->ob_flags & SELECTABLE)) return FALSE;
+	text = object->ob_spec.free_string;
+	if (text && *text == '~') text++;
+	return text && strcmp (text, label) == 0;
+}
+
+GLOBAL BOOLEAN setup_dialog_action (WINDOWP window, WORD object)
+{
+	OBJECT *item;
+	if (!setup_dialog_window (window) || object <= 0) return FALSE;
+	item = &window->object[object];
+	return setup_button (item, "OK") || setup_button (item, "Apply") ||
+	       setup_button (item, "Abbruch") || setup_button (item, "Undo");
+}
+
+PRIVATE VOID setup_dialog_labels (WINDOWP window)
+{
+	OBJECT *item;
+	WORD i, last;
+	if (!setup_dialog_window (window)) return;
+	last = find_flags (window->object, ROOT, LASTOB);
+	for (i = 1; i <= last; i++)
+	{
+		item = &window->object[i];
+		if (setup_button (item, "OK") || setup_button (item, "Apply"))
+			item->ob_spec.free_string = "Apply";
+		else if (setup_button (item, "Abbruch") || setup_button (item, "Undo"))
+			item->ob_spec.free_string = "Undo";
+		else continue;
+		item->ob_type = (item->ob_type & 0xff) | (1 << 8);
+	}
+}
+
+GLOBAL VOID setup_dialog_free (WINDOWP window)
+{
+	if (window && window->setup_baseline)
+	{
+		mem_free (window->setup_baseline);
+		window->setup_baseline = NULL;
+	}
+}
+
+GLOBAL VOID setup_dialog_snapshot (WINDOWP window)
+{
+	SETUP_BASELINE *baseline;
+	CHAR *next, *text;
+	LONG size;
+	WORD i, last, count = 0;
+	if (!setup_dialog_window (window)) return;
+	setup_dialog_labels (window);
+	setup_dialog_free (window);
+	last = find_flags (window->object, ROOT, LASTOB);
+	size = sizeof (SETUP_BASELINE);
+	for (i = 1; i <= last; i++)
+		if ((window->object[i].ob_flags & EDITABLE) &&
+		    (text = dialog_text (&window->object[i])) != NULL)
+		{
+			count++;
+			size += sizeof (SETUP_FIELD) + strlen (text) + 1;
+		}
+	baseline = mem_alloc (size);
+	if (!baseline) return;
+	baseline->count = count;
+	next = (CHAR *)(baseline->field + count);
+	count = 0;
+	for (i = 1; i <= last; i++)
+		if ((window->object[i].ob_flags & EDITABLE) &&
+		    (text = dialog_text (&window->object[i])) != NULL)
+		{
+			baseline->field[count].object = i;
+			baseline->field[count].text = next;
+			strcpy (next, text);
+			next += strlen (text) + 1;
+			count++;
+		}
+	window->setup_baseline = baseline;
+}
+
+PRIVATE BOOLEAN setup_dialog_dirty (WINDOWP window)
+{
+	RTMCLASSP module = Module(window);
+	SETUP_BASELINE *baseline;
+	CHAR *text;
+	WORD i;
+	if (!setup_dialog_window (window)) return FALSE;
+	if (module->setup_length && module->actual->setup && module->edited->setup &&
+	    memcmp (module->actual->setup, module->edited->setup, module->setup_length) != 0)
+		return TRUE;
+	baseline = window->setup_baseline;
+	if (baseline)
+		for (i = 0; i < baseline->count; i++)
+		{
+			text = dialog_text (&window->object[baseline->field[i].object]);
+			if (!text || strcmp (text, baseline->field[i].text) != 0) return TRUE;
+		}
+	return FALSE;
+}
+
+GLOBAL BOOLEAN setup_dialog_close (WINDOWP window)
+{
+	RTMCLASSP module = Module(window);
+	WORD choice;
+	LONGSTR message;
+	if (!setup_dialog_dirty (window)) return TRUE;
+	sprintf (message, "[2][%.15s: Setup wurde ge\204ndert.|Apply, discard or keep editing?]"
+	                  "[Apply&close|Discard|Keep editing][0|1|3|0][]", module->object_name);
+	choice = open_alert (message);
+	if (choice == 1)
+	{
+		if (module->get_dbox) module->get_dbox (module);
+		if (module->get_edit) module->get_edit (module);
+	}
+	else if (choice == 2)
+	{
+		if (module->set_edit) module->set_edit (module);
+	}
+	else return FALSE;
+	update_setup_dialog_at (module, window);
+	return TRUE;
+}
+
 PRIVATE BOOL merge_setup_areas (RECT *area, CONST RECT *other)
 {
 	if ((area->y == other->y && area->h == other->h &&
@@ -162,9 +307,8 @@ PRIVATE BOOL merge_setup_areas (RECT *area, CONST RECT *other)
 	return FALSE;
 }
 
-PRIVATE VOID update_setup_dialog (RTMCLASSP module)
+PRIVATE VOID update_setup_dialog_at (RTMCLASSP module, WINDOWP window)
 {
-	WINDOWP window = Window(module);
 	OBJECT *tree = window ? window->object : NULL;
 	DIALOG_SNAPSHOT *snapshot = NULL;
 	TEDINFO *ted;
@@ -285,6 +429,12 @@ PRIVATE VOID update_setup_dialog (RTMCLASSP module)
 				redraw_window (window, &snapshot[i].area);
 	}
 	if (snapshot) mem_free (snapshot);
+	setup_dialog_snapshot (window);
+}
+
+PRIVATE VOID update_setup_dialog (RTMCLASSP module)
+{
+	update_setup_dialog_at (module, Window(module));
 }
 
 PRIVATE VOID release_setup_button (WINDOWP window)
@@ -325,6 +475,67 @@ GLOBAL VOID	set_edit_obj		(RTMCLASSP module)
 	edited->number		= actual->number;
 } /* set_edit_obj */
 
+PRIVATE BOOLEAN setup_file_open (RTMCLASSP module)
+{
+	FILE *file;
+	STR128 header;
+	LONG i;
+	if (module->file_status & FILE_OPENED)
+		return module->file_pointer != NULL;
+	file = fopen (module->file_name, "r+b");
+	if (!file)
+	{
+		file = fopen (module->file_name, "w+b");
+		if (!file) { hndl_alert_obj (module, ERR_MFOPEN); return FALSE; }
+		if (fputs (module->file_version, file) == EOF) goto failure;
+		for (i = 0; i < module->max_setups; i++)
+			if (fwrite (module->standard, module->setup_length, 1, file) != 1) goto failure;
+		if (fflush (file) != 0) goto failure;
+		rewind (file);
+	}
+	if (!fgets (header, sizeof (header), file) || strcmp (header, module->file_version) != 0)
+	{
+		fclose (file);
+		hndl_alert_obj (module, ERR_FILEFORMAT);
+		return FALSE;
+	}
+	module->file_header_len = strlen (header);
+	module->file_pointer = file;
+	module->file_status |= FILE_OPENED;
+	return TRUE;
+failure:
+	fclose (file);
+	module->file_pointer = NULL;
+	hndl_alert_obj (module, ERR_MFWRITE);
+	return FALSE;
+}
+
+PRIVATE BOOLEAN setup_file_copy (RTMCLASSP module, CONST CHAR *filename)
+{
+	FILE *source, *dest;
+	CHAR buffer[512];
+	LONG count;
+	BOOLEAN ok = TRUE;
+	if (!(module->file_status & FILE_OPENED) || !module->file_pointer)
+		return TRUE;
+	source = module->file_pointer;
+	if (fflush (source) != 0 || fseek (source, 0, SEEK_SET) != 0) ok = FALSE;
+	dest = fopen (filename, "w+b");
+	if (!dest) ok = FALSE;
+	if (ok)
+	{
+		while ((count = fread (buffer, 1, sizeof (buffer), source)) > 0)
+			if (fwrite (buffer, 1, count, dest) != count) { ok = FALSE; break; }
+		if (ferror (source) || fflush (dest) != 0) ok = FALSE;
+	}
+	if (dest) fclose (dest);
+	if (!ok) { hndl_alert_obj (module, ERR_MFWRITE); return FALSE; }
+	fclose (source);
+	module->file_pointer = NULL;
+	module->file_status &= ~FILE_OPENED;
+	return TRUE;
+}
+
 GLOBAL BOOLEAN	get_setnr_obj	(RTMCLASSP module, LONG setupnr)
 {
 	/* Setup-Speicher auf Platte / im RAM mit neuer Einstellung füllen */
@@ -346,7 +557,7 @@ GLOBAL BOOLEAN	get_setnr_obj	(RTMCLASSP module, LONG setupnr)
 				break;
 			case SETUPS_EXTERN:
 				/* Hier speichern in Datei */
-				if (module->file_pointer > 0L)
+				if (setup_file_open (module))
 				{
 					position = module->file_header_len + module->setup_length * setupnr;
 #if true
@@ -367,6 +578,7 @@ GLOBAL BOOLEAN	get_setnr_obj	(RTMCLASSP module, LONG setupnr)
 					{
 						/* fwrite liefert Anzhal der geschriebenen Records zurück */
 						ok =  fwrite(akt, module->setup_length, 1, module->file_pointer);
+						if (ok) ok = fflush (module->file_pointer) == 0;
 						if (ok)
 						{
 							actual->number		= setupnr;
@@ -378,7 +590,6 @@ GLOBAL BOOLEAN	get_setnr_obj	(RTMCLASSP module, LONG setupnr)
 				else
 				{
 					ok = FALSE;
-					hndl_alert_obj (module, ERR_NOEXTERN);
 				} /* else */
 		} /* switch */
 	} /* if */
@@ -416,7 +627,7 @@ GLOBAL BOOLEAN	set_setnr_obj	(RTMCLASSP module, LONG setupnr)
 				break;
 			case SETUPS_EXTERN:
 				/* Hier laden aus Datei */
-				if (module->file_pointer > 0)
+				if (setup_file_open (module))
 				{
 					position = module->file_header_len + module->setup_length * setupnr;
 #if true
@@ -449,7 +660,7 @@ GLOBAL BOOLEAN	set_setnr_obj	(RTMCLASSP module, LONG setupnr)
 				} /* if */
 				else
 				{
-					hndl_alert_obj (module, ERR_NOEXTERN);
+					ok = FALSE;
 				} /* else */
 				break;
 		} /* switch */
@@ -486,9 +697,11 @@ GLOBAL VOID set_nr_obj (WINDOWP window, LONG setupnr)
 	
 	release_setup_button (window);
 	module->set_setnr(module, setupnr);
-	if (update_edit)
+	if (update_edit || Window(module) != window)
 	{
-		update_setup_dialog (module);
+		update_setup_dialog_at (module, window);
+		if (Window(module) != window && window->opened > 0)
+			redraw_window (window, &window->scroll);
 	}
 } /* set_nr_obj */
 
@@ -506,7 +719,7 @@ GLOBAL VOID set_store_obj (WINDOWP window, LONG setupnr)
 	module->get_edit(module);
 	module->get_setnr(module, setupnr);
 	module->set_setnr(module, setupnr);
-	update_setup_dialog (module);
+	update_setup_dialog_at (module, window);
 } /* set_store_obj */
 
 GLOBAL VOID set_recall_obj (WINDOWP window, LONG setupnr)
@@ -520,7 +733,7 @@ GLOBAL VOID set_recall_obj (WINDOWP window, LONG setupnr)
 	dzahl(&setupnr, window->work.x + window->object[window->exit_obj].ob_x, window->work.y + window->object[window->exit_obj].ob_y, title);
 
 	module->set_setnr(module, setupnr);
-	update_setup_dialog (module);
+	update_setup_dialog_at (module, window);
 } /* set_recall_obj */
 
 GLOBAL VOID set_ok_obj (WINDOWP window)
@@ -531,20 +744,15 @@ GLOBAL VOID set_ok_obj (WINDOWP window)
 
 	module->get_dbox(module);
 	module->get_edit(module);
-	update_setup_dialog (module);
-	window->flags |= WI_DLCLOSE;
+	update_setup_dialog_at (module, window);
 } /* set_ok_obj */
 
 GLOBAL VOID set_cancel_obj (WINDOWP window)
 {
 	RTMCLASSP	module = window->module;
 
-	undo_state (window->object, window->exit_obj, SELECTED);
-
-	module->set_edit(module);
-	module->set_dbox(module);
-	/* draw_object(window, ROOT); nicht nötig, wird von WINDOWS übernommen */
-	window->flags |= WI_DLCLOSE;
+	release_setup_button (window);
+	update_setup_dialog_at (module, window);
 } /* set_cancel_obj */
 
 GLOBAL VOID set_standard_obj (WINDOWP window)
@@ -554,7 +762,7 @@ GLOBAL VOID set_standard_obj (WINDOWP window)
 	release_setup_button (window);
 
 	module->set_setnr(module, 0);
-	update_setup_dialog (module);
+	update_setup_dialog_at (module, window);
 } /* set_standard_obj */
 
 GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
@@ -574,20 +782,29 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 
 	if (fileselect)
 	{
+		if (module->location == SETUPS_EXTERN && !(module->file_status & FILE_OPENED))
+		{
+			FILE *existing = fopen (module->file_name, "rb");
+			if (existing) fclose (existing);
+			else if (!setup_file_open (module)) return FALSE;
+		}
 		file_split (module->file_name, NULL, setup_path, filename, NULL);
 		strcpy(ext, module->file_extension);
 		sprintf (filter, "*.%s", ext);
 		sprintf (title, "%s-Datei laden", module->object_name);
-		ok = select_file (filename, setup_path, filter, title, module->file_name);
+		ok = select_file (filename, setup_path, filter, title, filename);
 	} /* if */
 
 	if (ok)
 	{
+		if (filename != module->file_name && strcmp (filename, module->file_name) != 0)
+			strcpy (module->file_name, filename);
 		/* Alte Datei schliessen,  wenn nötig */
 		if (module->file_status & FILE_OPENED)
 		{
 			module->file_status &= ~FILE_OPENED;
 			fclose (module->file_pointer);
+			module->file_pointer = NULL;
 		} /* if */
 
 		/* Datei öffnen für lesen+schreiben, wenn vorhanden */
@@ -601,6 +818,7 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 		      	ok = FALSE;
 		      	break;
 		      case SETUPS_EXTERN:
+				if (!fileselect) return setup_file_open (module);
 		      	switch (hndl_alert_obj (module, ERR_NOEXTERN))
 		      	{
 		      		case 1:	/* Neue Datei erstellen */
@@ -635,18 +853,21 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 		
 		if(in != 0)
 		{
-			module->file_status |= FILE_OPENED;
-			fgets(header, (INT) sizeof(header), in);
-			if (strcmp(header, module->file_version) != 0)
+			if (!fgets(header, (INT) sizeof(header), in) ||
+			    strcmp(header, module->file_version) != 0)
 			{
 				if (feof (in))
 		      	hndl_alert_obj (module, ERR_MFREAD);
 		      else
 		      	hndl_alert_obj (module, ERR_FILEFORMAT);
 				fclose(in);
+				module->file_pointer = NULL;
+				module->file_status &= ~FILE_OPENED;
+				ok = FALSE;
 			} /* if */
 			else
 			{
+				module->file_status |= FILE_OPENED;
 				switch (module->location)
 				{
 					case SETUPS_INTERN:
@@ -690,7 +911,7 @@ GLOBAL BOOLEAN	save_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 {
 	BOOLEAN	ok = TRUE; 
 	FILE		*out;
-	STR128	s, title, filter, ext;
+	STR128	s, title, filter, ext, old_name;
 	LONG		x, max_setups = module->max_setups, setup_length = module->setup_length;
 	LONG		number;
 	BYTE		*setups;
@@ -700,6 +921,7 @@ GLOBAL BOOLEAN	save_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 		filename = s;
 		strcpy (filename, module->file_name);
 	} /* if */
+	strcpy (old_name, module->file_name);
 
 	if (fileselect)
 	{
@@ -707,11 +929,20 @@ GLOBAL BOOLEAN	save_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 		strncpy(ext, module->object_name, 3);	/* Erste 3 Zeichen */
 		sprintf (title, "%s-Datei speichern", module->object_name);
 		sprintf (filter, "*.%s", ext);
-		ok = select_file (filename, setup_path, filter, title, module->file_name);
+		ok = select_file (filename, setup_path, filter, title, filename);
 	} /* if */
 
 	if (ok)
 	{
+		if (filename != module->file_name && strcmp (filename, module->file_name) != 0)
+		{
+			if (module->location == SETUPS_EXTERN && !setup_file_copy (module, filename))
+				return FALSE;
+			strcpy (module->file_name, filename);
+		}
+		if (strcmp (old_name, module->file_name) != 0 && module->location == SETUPS_EXTERN &&
+		    !(module->file_status & FILE_OPENED))
+			ok = setup_file_open (module);
 		switch (module->location)
 		{
 			case SETUPS_INTERN:
@@ -741,16 +972,15 @@ GLOBAL BOOLEAN	save_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 		      } /* else */	
 				break;
 			case SETUPS_EXTERN:
-				if (module->file_status & FILE_OPENED)
+				if (setup_file_open (module))
 				{
-					sprintf (title, "%s-Datei wird geschlossen", module->object_name);
-					daktstatus (title, module->file_name);
-					fclose(module->file_pointer);
-					set_daktstat(100);
-					close_daktstat();
-					/* Datei gleich wieder öffnen zur Weiterverwendung */
-					module->file_pointer = fopen(module->file_name, "r+b");
+					if (fflush (module->file_pointer) != 0)
+					{
+						hndl_alert_obj (module, ERR_MFWRITE);
+						ok = FALSE;
+					}
 				} /* if */
+				else ok = FALSE;
 				break;
 		} /* switch */
 	} /* if */

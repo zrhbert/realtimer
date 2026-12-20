@@ -217,6 +217,11 @@ GLOBAL VOID 		set_recall_obj 	_((struct window* window, LONG setupnr));
 GLOBAL VOID 		set_ok_obj 			_((struct window* window));
 GLOBAL VOID 		set_cancel_obj 	_((struct window* window));
 GLOBAL VOID 		set_standard_obj 	_((struct window* window));
+GLOBAL BOOLEAN setup_dialog_window _((struct window *window));
+GLOBAL BOOLEAN setup_dialog_action _((struct window *window, WORD object));
+GLOBAL VOID setup_dialog_snapshot _((struct window *window));
+GLOBAL VOID setup_dialog_free _((struct window *window));
+GLOBAL BOOLEAN setup_dialog_close _((struct window *window));
 
 GLOBAL BOOLEAN		icons_obj	 		_((WORD src_obj, WORD dest_obj));
 /*

@@ -316,6 +316,15 @@ trees contain placeholder text and are not used as a fallback.
 
 ## Regression tests
 
+Module setup dialogs now use **Apply** to apply settings without closing and
+**Undo** to restore the active settings without closing. Closing with unapplied
+changes offers **Apply and close**, **Discard** and **Keep editing**; this also
+applies when quitting. The warning compares active and edited settings and
+tracks editable text independently of the stored-preset modified flag.
+External setup files are created from the module's standard preset when first
+stored or recalled if no default file exists; Store/Recall and Save/Load use
+the same open file handle.
+
 Run `make test` to build and execute the
 variable-dispatch, synchronized PUF position, transport-click, A3D view
 selection and redraw, CMI and LFO setup, CMO routing, 3D projection,

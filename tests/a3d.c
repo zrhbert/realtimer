@@ -74,6 +74,7 @@ static int test_setup_file (FILE *out, RTMCLASSP module)
 	}
 	module->location = SETUPS_EXTERN;
 	module->file_pointer = file;
+	module->file_status |= FILE_OPENED;
 	module->file_header_len = strlen (header);
 	if (fputs (header, file) == EOF ||
 	    fwrite (actual, sizeof (*actual), 1, file) != 1 ||
@@ -97,6 +98,7 @@ static int test_setup_file (FILE *out, RTMCLASSP module)
 	else
 	{
 		module->file_pointer = file;
+		module->file_status |= FILE_OPENED;
 		actual->raumform = WUERFEL;
 		if (!set_setnr_obj (module, 1) || actual->raumform != DRAUFSICHT)
 		{
@@ -110,6 +112,7 @@ static int test_setup_file (FILE *out, RTMCLASSP module)
 		}
 	}
 	module->file_pointer = NULL;
+	module->file_status &= ~FILE_OPENED;
 	module->location = SETUPS_INTERN;
 	if (remove (filename))
 	{
