@@ -106,6 +106,15 @@ enum TypeText
 	TextCMI
 };
 
+enum TextMode
+{
+	TextClear = 1,   /* Clear the work rectangle before drawing */
+	TextScreen = 2,  /* Work coordinates are screen-relative */
+	TextSmall = 4,   /* Use the native 6-pixel font */
+	TextInset = 8,   /* Leave one pixel left and two pixels above the glyphs */
+	TextValue = 16   /* Format slot zero from an explicit value, not a VAR */
+};
+
 enum TypeObject
 {
 	ObjectValue,
@@ -194,6 +203,7 @@ typedef VOID (ProjectFn)(DISPOBJP dispobj, POS_3DP point, POINT_2DP proj);
 typedef struct textstatus *TEXTSTATP;
 typedef struct textstatus{
 	STRING	text[MAXPOS];		/* Merker fÅr die fertigen Strings */
+	WORD	mode;
 } TEXTSTATUS;
 
 typedef struct objectstatus *OBJECTSTATP;
@@ -327,6 +337,7 @@ typedef struct dispobj
 
 /****** FUNCTIONS ************************************************************/
 GLOBAL DISPOBJP CreateTextDispobj (struct window *parent, WORD type, WORD mode, RECT *area, UWORD var, STRING text);
+GLOBAL BOOL     SetTextDispobjValue (DISPOBJP dispobj, LONG value);
 GLOBAL VOID     TextCellSize      (WORD *cell_w, WORD *cell_h);
 GLOBAL VOID     InvalidVdiTextState (VOID);
 GLOBAL DISPOBJP CreateObjectDispobj (struct window *parent, WORD object, UINT variable, WORD type, CHAR key);

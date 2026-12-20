@@ -90,6 +90,7 @@ V 1.00, 17.04.93
 #include "resource.h"
 
 #include "objects.h"
+#include "dispobj.h"
 
 #include "msh_unit.h"
 #include "msh.h"
@@ -103,16 +104,25 @@ V 1.00, 17.04.93
 #endif
 /****** DEFINES **************************************************************/
 
-#define KIND   (NAME|CLOSER|MOVER)
-#define FLAGS  (WI_RESIDENT)
-#define XFAC   gl_wbox                 /* X-Faktor */
-#define YFAC   gl_hbox                 /* Y-Faktor */
-#define XUNITS 1                       /* X-Einheiten für Scrolling */
-#define YUNITS 1                       /* Y-Einheiten für Scrolling */
+#define KIND   (NAME|CLOSER|MOVER|SIZER|UPARROW|DNARROW|VSLIDE|LFARROW|RTARROW|HSLIDE)
+#define FLAGS  (WI_RESIDENT|WI_NOSCROLL)
+#define XFAC   1
+#define YFAC   1
+#define XUNITS 16
+#define YUNITS 16
 #define INITX  ( 2 * gl_wbox)          /* X-Anfangsposition */
 #define INITY  ( 6 * gl_hbox)          /* Y-Anfangsposition */
-#define INITW  (20 * gl_wbox)          /* Anfangsbreite in Pixel */
-#define INITH  (10 * gl_hbox)          /* Anfangshöhe in Pixel */
+#define INITW  (desk.w - 4 * gl_wbox)
+#define INITH  (desk.h - 8 * gl_hbox)
+#define PUF_FIXED_WIDTH (64 + 9 * gl_wchar)
+#define PUF_HEADER_HEIGHT (gl_hchar + 6)
+#define PUF_LANE_HEIGHT ((gl_hchar + 4 > 18 && !puf_small_font) ? gl_hchar + 4 : 18)
+#define PUF_PLOT_ROWS 16
+#define PUF_TRACK_HEIGHT (4 * PUF_LANE_HEIGHT + 8)
+#define PUF_CUBE_SIZE 48
+#define PUF_DEFAULT_ZOOM 4
+#define PUF_DEFAULT_HEIGHT 18
+#define PUF_MAX_HEIGHT 64
 #define MILLI  0								/* Millisekunden für Zeitablauf */
 #define MAX_DTASKS_PER_TIMER 32				/* Delayed-Tasks pro Timer-Aufruf */
 #define PUF_RSC_NAME "PUF_MOD.RSC"		/* Name der Resource-Datei */
@@ -120,6 +130,7 @@ V 1.00, 17.04.93
 enum REIHENFOLGE {RSIGNALE, RKOOR};		/* Anzeige-Reihenfolge */
 
 enum DTaskTypes {PUFDTaskReset, PUFDTaskPrecalc, PUFDTaskBufferFull};	/* Delayed Task Typen */
+LOCAL BOOLEAN puf_small_font;
 
 /* Umwandlung von interner Koordinatendarstellung auf Midi-Format */
 #define INTERN_TO_MIDI(koor) 64 + koor
@@ -142,6 +153,30 @@ typedef	struct status
 	LONG	leftloc;					/* Linker Locator */
 	LONG	rightloc;				/* Rechter Locator */
 	LONG	posit;					/* SMPTE Zeit	*/
+	WORD	timeline_zoom;
+	WORD	timeline_lane_height;
+	WORD	timeline_signals, timeline_lanes;
+	BOOLEAN	timeline_configured;
+	LONG	timeline_last_pos;
+	BOOLEAN	timeline_last_valid;
+	LONG	timeline_render_pos;
+	LONG	timeline_render_value_pos;
+	BOOLEAN	timeline_render_locked;
+	BOOLEAN	timeline_cube_update;
+	KOOR_ALL timeline_last_values;
+	KOOR_ALL timeline_render_values;
+	LONG	timeline_record_pos;
+	BOOLEAN	timeline_record_valid;
+	DISPOBJP	timeline_cube;
+	DISPOBJP	timeline_text[MAXSIGNALS][4];
+	WORD	timeline_cube_work;
+	WORD	timeline_font, timeline_font_height, timeline_font_width;
+	LONG	timeline_sel_start, timeline_sel_end;
+	WORD	timeline_sel_first, timeline_sel_last;
+	BOOLEAN	timeline_selected;
+	BOOLEAN	timeline_sel_all;
+	LONG	timeline_cursor_drawn;
+	BOOLEAN	timeline_cursor_valid;
 	BOOLEAN	new;					/* Koordinaten neu ausgeben */
 	BOOLEAN	zeitl;				/* Zeitlupe */
 	BOOLEAN	pause;				/* Pause: Sequencer anhalten */
@@ -236,6 +271,9 @@ PRIVATE VOID 	position				_((RTMCLASSP module, LONG smpte));
 PRIVATE VOID	start_record 		_((RTMCLASSP module));
 PRIVATE VOID	tempo_up				_((RTMCLASSP module));
 PRIVATE VOID	tempo_down			_((RTMCLASSP module));
+PRIVATE VOID timeline_delete_selection (WINDOWP window, BOOLEAN all, BOOLEAN from_position);
+PRIVATE VOID timeline_apply_setup (RTMCLASSP module);
+PRIVATE VOID timeline_extent (WINDOWP window, STAT_P status);
 PRIVATE PUFEVP	find_event			_((RTMCLASSP module, LONG smpte));
 PRIVATE BOOLEAN midi_out_puf		_((RTMCLASSP module, PUF_INF *akt, PUF_INF *alt, BOOLEAN force));
 PRIVATE BOOLEAN send_event			_((RTMCLASSP module, INT miditrack, INT vel));
@@ -330,6 +368,8 @@ MSH_RCVALARM_CALLBACK (receive_evts_puf, refNum)
 				window->milli = 1;
 				break;
 			case typeRTMRecordOnOff:
+				if (status->record != (BOOLEAN)get_record_on((MidiSTPtr)event))
+					status->timeline_record_valid = FALSE;
 				status->record 		= (BOOLEAN) get_record_on((MidiSTPtr)event);
 				status->new	  = TRUE;
 				window->milli = 1;
@@ -574,6 +614,11 @@ MSH_TASK_CALLBACK (play_task_puf, date, refNum, a1, a2, a3)
 			/* Midi-Ausgabe aufrufen mit altem und neuen Event */
 			ret = midi_out_puf(module, event, NULL, TRUE);
 		} /* else */
+		if (record)
+		{
+			status->timeline_record_pos = location - status->events_p;
+			status->timeline_record_valid = TRUE;
+		}
 	} /* if */
 	
 
@@ -617,6 +662,7 @@ PRIVATE VOID position (RTMCLASSP module, LONG posit)
 	STAT_P		status = module->status;
 
 	status->locator[0] = find_event(module, posit);
+	status->timeline_record_valid = FALSE;
 	status->new = TRUE;					/* Koor neu ausgeben */
 	status->posit = posit;
 } /* position */
@@ -732,6 +778,8 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 			switch (variable)
 			{
 				case VAR_RECORD:
+					if (status->record != (BOOLEAN)value)
+						status->timeline_record_valid = FALSE;
 					status->record		= (BOOLEAN)value;
 					break;
 				case VAR_PUF_PLAY:
@@ -996,9 +1044,12 @@ PRIVATE VOID    get_dbox	(RTMCLASSP module)
 	ed->anz_vol = get_checkbox (puf_setup, PUFANZVOL);
 	
 	get_ptext (puf_setup, PUFBREITE, s);
-	sscanf (s, "%hd", &ed->breite);
+	if (sscanf (s, "%hd", &ed->breite) == 1)
+		ed->breite = ed->breite < 1 ? 1 : (ed->breite > 16 ? 16 : ed->breite);
 	get_ptext (puf_setup, PUFHOEHE, s);
-	sscanf (s, "%hd", &ed->hoehe);
+	if (sscanf (s, "%hd", &ed->hoehe) == 1)
+		ed->hoehe = ed->hoehe < PUF_LANE_HEIGHT ? PUF_LANE_HEIGHT :
+		             (ed->hoehe > PUF_MAX_HEIGHT ? PUF_MAX_HEIGHT : ed->hoehe);
 
 	if (get_checkbox (puf_setup, PUFREIHENFSIG + 0)) ed->reihenfolge = RSIGNALE;
 	if (get_checkbox (puf_setup, PUFREIHENFKOOR + 0)) ed->reihenfolge = RKOOR;
@@ -1058,13 +1109,14 @@ PRIVATE VOID    set_dbox	(RTMCLASSP module)
 	set_checkbox (puf_setup, PUFANZZ, ed->anz_z);
 	set_checkbox (puf_setup, PUFANZVOL, ed->anz_vol);
 	
-	sprintf (s, "%d", ed->breite);
+	sprintf (s, "%d", ed->breite < 1 ? 1 : (ed->breite > 16 ? 16 : ed->breite));
 	set_ptext (puf_setup, PUFBREITE, s);
-	sprintf (s, "%d", ed->hoehe);
+	sprintf (s, "%d", ed->hoehe < PUF_LANE_HEIGHT ? PUF_LANE_HEIGHT :
+	         (ed->hoehe > PUF_MAX_HEIGHT ? PUF_MAX_HEIGHT : ed->hoehe));
 	set_ptext (puf_setup, PUFHOEHE, s);
 
-	set_checkbox (puf_setup, PUFREIHENFSIG + 0, ed->reihenfolge = RSIGNALE);
-	set_checkbox (puf_setup, PUFREIHENFKOOR + 0, ed->reihenfolge = RKOOR);
+	set_checkbox (puf_setup, PUFREIHENFSIG + 0, ed->reihenfolge == RSIGNALE);
+	set_checkbox (puf_setup, PUFREIHENFKOOR + 0, ed->reihenfolge == RKOOR);
 
 	if (edited->modified)
 		sprintf (s, "%ld*", edited->number);
@@ -1081,6 +1133,7 @@ PRIVATE VOID    send_messages	(RTMCLASSP module)
 	WORD 		signal;
 
 	send_variable(VAR_SET_PUF, actual->number);
+	timeline_apply_setup (module);
 	for (signal = 0; signal<MAXSIGNALS; signal++)
 	{
 		send_variable (VAR_PUF_REC_SIG0 + signal, akt->rec_an[signal]);
@@ -1146,10 +1199,8 @@ LOCAL VOID click_setup (WINDOWP window, MKINFO *mk)
 			switch (window->exit_obj)
 			{
 				case PUFANZKOORALL:
-					ed->anz_x 	= !ed->anz_x;
-					ed->anz_y 	= !ed->anz_x;
-					ed->anz_z 	= !ed->anz_x;
-					ed->anz_vol = !ed->anz_vol;
+					x = !(ed->anz_x && ed->anz_y && ed->anz_z && ed->anz_vol);
+					ed->anz_x = ed->anz_y = ed->anz_z = ed->anz_vol = (BOOLEAN)x;
 					set_checkbox (puf_setup, PUFANZX, ed->anz_x);
 					draw_object(window, PUFANZX);
 					set_checkbox (puf_setup, PUFANZY, ed->anz_y);
@@ -1162,10 +1213,13 @@ LOCAL VOID click_setup (WINDOWP window, MKINFO *mk)
 					draw_object(window, window->exit_obj);
 					break;
 				case PUFANZALL:
+					x = FALSE;
+					for (signal = 0; signal < MAXSIGNALS; signal++)
+						if (!ed->anz_an[signal]) x = TRUE;
 					for (signal = 0; signal<MAXSIGNALS; signal++)
 					{
 						offset=(PUFANZ1-PUFANZ0)*signal;
-						ed->anz_an[signal] = !ed->anz_an[signal];
+						ed->anz_an[signal] = (BOOLEAN)x;
 						set_checkbox (puf_setup, PUFANZ0 + offset, ed->anz_an[signal]);
 						draw_object(window, PUFANZ0 + offset);
 					} /* for */
@@ -1341,6 +1395,12 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 		case MPUFCOMMANDS:
 			switch (item)
 			{
+				case MPUFDELETEREST:
+					timeline_delete_selection (window, FALSE, TRUE);
+					break;
+				case MPUFDELETEALL:
+					timeline_delete_selection (window, TRUE, FALSE);
+					break;
 			} /* switch */
 			break;
 		case MPUFANZEIGEN:
@@ -1377,34 +1437,896 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 /* Zeichne Fensterinhalt                                                     */
 /*****************************************************************************/
 
+/* Index zero is the list header; the first real event is at QUANT. */
+PRIVATE LONG timeline_index (LONG posit, ULONG max_events)
+{
+	LONG index;
+	if (posit <= 0) return 0;
+	index = (posit - 1) / QUANT + 1;
+	return index > (LONG)max_events ? (LONG)max_events : index;
+}
+
+PRIVATE LONG timeline_value_index (STAT_P status)
+{
+	if (status->play && status->record && status->timeline_record_valid &&
+	    status->timeline_record_pos >= 0 &&
+	    status->timeline_record_pos <= (LONG)status->max_events)
+		return status->timeline_record_pos;
+	return timeline_index (status->posit, status->max_events);
+}
+
+PRIVATE WORD timeline_level (WORD value, WORD lane)
+{
+	LONG range, offset;
+	if (lane == 3)
+	{
+		range = 127;
+		offset = 0;
+	}
+	else
+	{
+		range = 2 * MAXKOOR;
+		offset = MAXKOOR;
+	}
+	value += offset;
+	if (value < 0) value = 0;
+	if (value > range) value = range;
+	return (value * (PUF_PLOT_ROWS - 1) + range / 2) / range;
+}
+
+PRIVATE LONG timeline_page (LONG cursor, LONG left, LONG width, LONG max_left)
+{
+	if (width <= 0 || (cursor >= left && cursor < left + width)) return left;
+	left = (cursor / width) * width;
+	if (left > max_left) left = max_left;
+	return left < 0 ? 0 : left;
+}
+
+PRIVATE WORD timeline_lane_height (STAT_P status)
+{
+	return status->timeline_lane_height ? status->timeline_lane_height : PUF_LANE_HEIGHT;
+}
+
+PRIVATE WORD timeline_track_height (STAT_P status)
+{
+	return 4 * timeline_lane_height (status) + 8;
+}
+
+PRIVATE BOOLEAN timeline_signal_visible (STAT_P status, WORD signal)
+{
+	return !status->timeline_configured || (status->timeline_signals & (1 << signal));
+}
+
+PRIVATE BOOLEAN timeline_lane_visible (STAT_P status, WORD lane)
+{
+	return !status->timeline_configured || (status->timeline_lanes & (1 << lane));
+}
+
+PRIVATE WORD timeline_visible_count (STAT_P status)
+{
+	WORD signal, count = 0;
+	for (signal = 0; signal < MAXSIGNALS; signal++)
+		if (timeline_signal_visible (status, signal)) count++;
+	return count;
+}
+
+PRIVATE LONG timeline_track_top (WINDOWP window, STAT_P status, WORD signal)
+{
+	WORD row, visible = 0;
+	if (!timeline_signal_visible (status, signal)) return -1;
+	for (row = 0; row < signal; row++)
+		if (timeline_signal_visible (status, row)) visible++;
+	return (LONG)window->scroll.y + PUF_HEADER_HEIGHT +
+	       (LONG)visible * timeline_track_height (status) - window->doc.y;
+}
+
+PRIVATE VOID timeline_apply_setup (RTMCLASSP module)
+{
+	STAT_P status = module->status;
+	SET_P setup = module->actual ? module->actual->setup : NULL;
+	WINDOWP window = module->window;
+	WORD signal, signals = 0, lanes = 0, width, height, old_zoom;
+	BOOLEAN changed;
+	if (!status || !setup) return;
+	for (signal = 0; signal < MAXSIGNALS; signal++)
+		if (setup->anz_an[signal]) signals |= 1 << signal;
+	if (setup->anz_x) lanes |= 1;
+	if (setup->anz_y) lanes |= 2;
+	if (setup->anz_z) lanes |= 4;
+	if (setup->anz_vol) lanes |= 8;
+	width = setup->breite < 1 ? 1 : (setup->breite > 16 ? 16 : setup->breite);
+	height = setup->hoehe < PUF_LANE_HEIGHT ? PUF_LANE_HEIGHT :
+	         (setup->hoehe > PUF_MAX_HEIGHT ? PUF_MAX_HEIGHT : setup->hoehe);
+	changed = status->timeline_configured &&
+	          (signals != status->timeline_signals || lanes != status->timeline_lanes ||
+	           width != status->timeline_zoom || height != timeline_lane_height (status));
+	if (changed && signals != status->timeline_signals) status->timeline_selected = FALSE;
+	old_zoom = status->timeline_zoom > 0 ? status->timeline_zoom : PUF_DEFAULT_ZOOM;
+	if (window && width != old_zoom) window->doc.x = (window->doc.x / old_zoom) * width;
+	status->timeline_zoom = width;
+	status->timeline_lane_height = height;
+	status->timeline_signals = signals;
+	status->timeline_lanes = lanes;
+	status->timeline_configured = TRUE;
+	if (window)
+	{
+		timeline_extent (window, status);
+		if (changed && window->opened > 0)
+		{
+			status->timeline_last_valid = FALSE;
+			set_sliders (window, HORIZONTAL | VERTICAL, SLPOS | SLSIZE);
+			redraw_window (window, &window->scroll);
+		}
+	}
+}
+
+PRIVATE VOID timeline_extent (WINDOWP window, STAT_P status)
+{
+	LONG max_left;
+	window->doc.w = PUF_FIXED_WIDTH + ((LONG)status->max_events + 1) * status->timeline_zoom;
+	window->doc.h = PUF_HEADER_HEIGHT + timeline_visible_count (status) * timeline_track_height (status);
+	max_left = window->doc.w - window->scroll.w;
+	if (max_left < 0) max_left = 0;
+	if (window->doc.x > max_left) window->doc.x = max_left;
+	max_left = window->doc.h - window->scroll.h;
+	if (max_left < 0) max_left = 0;
+	if (window->doc.y > max_left) window->doc.y = max_left;
+}
+
+PRIVATE VOID timeline_line (WORD x1, WORD y1, WORD x2, WORD y2)
+{
+	WORD xy[4];
+	xy[0] = x1; xy[1] = y1; xy[2] = x2; xy[3] = y2;
+	v_pline (vdi_handle, 2, xy);
+}
+
+PRIVATE WORD timeline_value (KOOR_SINGLE *koor, WORD lane)
+{
+	switch (lane)
+	{
+		case 0: return koor->koor.x;
+		case 1: return koor->koor.y;
+		case 2: return koor->koor.z;
+		default: return koor->volume;
+	}
+}
+
+PRIVATE LONG timeline_sample (WINDOWP window, WORD x)
+{
+	STAT_P status = Module(window)->status;
+	LONG position = (LONG)window->doc.x + x - window->scroll.x - PUF_FIXED_WIDTH;
+	LONG index;
+	if (position < 0) position = 0;
+	index = (position + status->timeline_zoom / 2) / status->timeline_zoom;
+	if (index < 1) return 1;
+	return index > (LONG)status->max_events ? (LONG)status->max_events : index;
+}
+
+PRIVATE WORD timeline_row (WINDOWP window, WORD y)
+{
+	STAT_P status = Module(window)->status;
+	LONG position = (LONG)window->doc.y + y - window->scroll.y - PUF_HEADER_HEIGHT;
+	WORD row, visible = 0, last = -1;
+	for (row = 0; row < MAXSIGNALS; row++)
+		if (timeline_signal_visible (status, row))
+		{
+			last = row;
+			if (position < ((LONG)visible + 1) * timeline_track_height (status)) return row;
+			visible++;
+		}
+	return last;
+}
+
+PRIVATE BOOLEAN timeline_set_selection (STAT_P status, LONG start, LONG end, WORD first, WORD last)
+{
+	LONG swap;
+	WORD row;
+	if (start < 1 || end < 1 || start > (LONG)status->max_events ||
+	    end > (LONG)status->max_events || first < 0 || last < 0 ||
+	    first >= MAXSIGNALS || last >= MAXSIGNALS) return FALSE;
+	if (start > end) { swap = start; start = end; end = swap; }
+	if (first > last) { row = first; first = last; last = row; }
+	if (status->timeline_selected && start == status->timeline_sel_start &&
+	    end == status->timeline_sel_end && first == status->timeline_sel_first &&
+	    last == status->timeline_sel_last) return FALSE;
+	status->timeline_selected = TRUE;
+	status->timeline_sel_start = start;
+	status->timeline_sel_end = end;
+	status->timeline_sel_first = first;
+	status->timeline_sel_last = last;
+	return TRUE;
+}
+
+PRIVATE BOOLEAN timeline_delete (STAT_P status, LONG start, LONG end, WORD first, WORD last)
+{
+	LONG index, count;
+	WORD signal;
+	if (start < 1 || end < start || end > (LONG)status->max_events ||
+	    first < 0 || last >= MAXSIGNALS || first > last || !status->koors_p ||
+	    !status->tracks_p || !status->vols_p || status->play || status->record) return FALSE;
+	count = end - start + 1;
+	for (index = start; index <= (LONG)status->max_events - count; index++)
+		for (signal = first; signal <= last; signal++)
+		{
+			status->koors_p[index].koor[signal] = status->koors_p[index + count].koor[signal];
+			status->tracks_p[index].track[signal] = status->tracks_p[index + count].track[signal];
+			status->vols_p[index].volume[signal] = status->vols_p[index + count].volume[signal];
+		}
+	for (index = (LONG)status->max_events - count + 1; index <= (LONG)status->max_events; index++)
+		for (signal = first; signal <= last; signal++)
+		{
+			mem_set (&status->koors_p[index].koor[signal], 0, sizeof (KOOR_SINGLE));
+			status->tracks_p[index].track[signal] = 0;
+			status->vols_p[index].volume[signal] = 0;
+		}
+	status->timeline_record_valid = FALSE;
+	status->new = TRUE;
+	return TRUE;
+}
+
+PRIVATE VOID timeline_init_font (STAT_P status)
+{
+	WORD dummy, height, attributes[10], extent[8];
+	if (status->timeline_font) return;
+	text_default (vdi_handle);
+	vqt_attributes (vdi_handle, attributes);
+	vqt_extent (vdi_handle, "X  -63", extent);
+	status->timeline_font = gl_hchar;
+	status->timeline_font_width = attributes[6];
+	status->timeline_font_height = extent[5] - extent[1] + 1;
+	/* The small system font is native at height 6; never request a scaled size. */
+	vst_height (vdi_handle, 6, &dummy, &height, &dummy, &dummy);
+	puf_small_font = height == 6;
+	if (height == 6)
+	{
+		vqt_attributes (vdi_handle, attributes);
+		vqt_extent (vdi_handle, "X  -63", extent);
+		status->timeline_font = height;
+		status->timeline_font_width = attributes[6];
+		status->timeline_font_height = extent[5] - extent[1] + 1;
+	}
+	text_default (vdi_handle);
+}
+
+PRIVATE VOID timeline_value_font (STAT_P status)
+{
+	WORD dummy;
+	if (status->timeline_font && status->timeline_font != gl_hchar)
+	{
+		WORD attributes[10];
+		vqt_attributes (vdi_handle, attributes);
+		if (attributes[7] != status->timeline_font)
+			vst_height (vdi_handle, status->timeline_font, &dummy, &dummy, &dummy, &dummy);
+	}
+}
+
+PRIVATE DISPOBJP timeline_text (WINDOWP window, STAT_P status, WORD row, WORD lane)
+{
+	DISPOBJP object = status->timeline_text[row][lane];
+	RECT area = {0, 0, 0, 0};
+	STRING format;
+	LONG top = timeline_track_top (window, status, row);
+	WORD mode = TextClear | TextScreen | TextInset | TextValue;
+	if (top < 0) return NULL;
+	area.x = window->scroll.x + 53 + 2 * gl_wchar;
+	area.y = (WORD)(top + 2 + lane * timeline_lane_height (status));
+	area.w = 8 * status->timeline_font_width;
+	area.h = status->timeline_font_height + 4;
+	if (!object)
+	{
+		if (status->timeline_font == 6) mode |= TextSmall;
+		sprintf (format, "%c %%4d", "XYZV"[lane]);
+		object = CreateTextDispobj (window, TextNormal, mode, &area, 0, format);
+		if (!object) return NULL;
+		status->timeline_text[row][lane] = object;
+	}
+	else if (object->work.x != area.x || object->work.y != area.y ||
+	         object->work.w != area.w || object->work.h != area.h)
+		object->set_work (object, &area);
+	return object;
+}
+
+PRIVATE VOID timeline_cursor (WINDOWP window, STAT_P status, LONG position, CONST RECT *limit)
+{
+	RECT area = window->scroll, visible, saved = clip;
+	WORD handle, x;
+	if (position < 0 || !status->timeline_zoom) return;
+	x = (WORD)((LONG)window->scroll.x + PUF_FIXED_WIDTH +
+	            position * status->timeline_zoom - window->doc.x);
+	area.x += PUF_FIXED_WIDTH;
+	area.w -= PUF_FIXED_WIDTH;
+	area.y += PUF_HEADER_HEIGHT;
+	area.h -= PUF_HEADER_HEIGHT;
+	if (limit && !rc_intersect (limit, &area)) return;
+	if (area.w <= 0 || area.h <= 0 || x < area.x || x >= area.x + area.w) return;
+	line_default (vdi_handle);
+	vswr_mode (vdi_handle, MD_XOR);
+	if (window->opened > 0)
+	{
+		handle = window->handle;
+		wind_get (handle, WF_FIRSTXYWH, &visible.x, &visible.y, &visible.w, &visible.h);
+		while (visible.w > 0 && visible.h > 0)
+		{
+			if (rc_intersect (&area, &visible))
+			{
+				set_clip (TRUE, &visible);
+				timeline_line (x, visible.y, x, visible.y + visible.h - 1);
+			}
+			wind_get (handle, WF_NEXTXYWH, &visible.x, &visible.y, &visible.w, &visible.h);
+		}
+	}
+	else
+	{
+		set_clip (TRUE, &area);
+		timeline_line (x, area.y, x, area.y + area.h - 1);
+	}
+	line_default (vdi_handle);
+	set_clip (TRUE, &saved);
+}
+
+PRIVATE BOOLEAN timeline_init_cube (WINDOWP window)
+{
+	STAT_P status = Status(window);
+	RECT area = {0, 0, PUF_CUBE_SIZE, PUF_CUBE_SIZE};
+	DISPOBJP cube;
+	SPACESTATP space;
+	WORD low, high, size, i;
+	if (status->timeline_cube) return TRUE;
+	timeline_init_font (status);
+	cube = CreateCMOSpaceDispobj (window, WUERFEL, 0, &area, 0);
+	if (!cube) return FALSE;
+	cube->set_type (cube, DOTypeSpaceMode, MONO);
+	cube->set_uni (cube, DOUniSpaceCrosshair, 1);
+	cube->set_uni (cube, DOUniSpaceDisplay, 0);
+	cube->set_uni (cube, DOUniSpaceVolume, 0);
+	space = &cube->status->space;
+	/* Fit the projected cube, not the larger CMO projection workspace. */
+	low = PUF_CUBE_SIZE;
+	high = 4 * PUF_CUBE_SIZE;
+	while (low < high)
+	{
+		POINT_2D point;
+		BOOLEAN fits = TRUE;
+		size = (low + high + 1) / 2;
+		area.x = area.y = (PUF_CUBE_SIZE - size) / 2;
+		area.w = area.h = size;
+		cube->set_work (cube, &area);
+		for (i = 0; i < space->spaceform->num_vertices; i++)
+		{
+			space->projection (cube, &space->spaceform->vertex[i], &point);
+			if (point.x < 0 || point.x >= PUF_CUBE_SIZE ||
+			    point.y < 0 || point.y >= PUF_CUBE_SIZE)
+			{
+				fits = FALSE;
+				break;
+			}
+		}
+		if (fits) low = size;
+		else high = size - 1;
+	}
+	status->timeline_cube_work = low;
+	status->timeline_cube = cube;
+	return TRUE;
+}
+
+PRIVATE VOID timeline_cube (DISPOBJP cube, WORD size, WORD x, WORD y,
+                            KOOR_SINGLE *koor, KOOR_SINGLE *old, BOOLEAN incremental)
+{
+	RECT saved = clip, visible = {x, y, PUF_CUBE_SIZE, PUF_CUBE_SIZE}, work;
+	SPACESTATP space;
+	if (!rc_intersect (&saved, &visible)) return;
+	set_clip (TRUE, &visible);
+	work.x = x + (PUF_CUBE_SIZE - size) / 2;
+	work.y = y + (PUF_CUBE_SIZE - size) / 2;
+	work.w = work.h = size;
+	cube->set_work (cube, &work);
+	space = &cube->status->space;
+	space->position[0].x = (LONG)koor->koor.x * MAXDOKOOR / MAXKOOR;
+	space->position[0].y = (LONG)koor->koor.y * MAXDOKOOR / MAXKOOR;
+	space->position[0].z = (LONG)koor->koor.z * MAXDOKOOR / MAXKOOR;
+	space->volume[0] = koor->volume;
+	if (incremental)
+	{
+		/* The shared object moves between rows; only the crosshairs change. */
+		cube->new = FALSE;
+		space->pos_alt[0].x = (LONG)old->koor.x * MAXDOKOOR / MAXKOOR;
+		space->pos_alt[0].y = (LONG)old->koor.y * MAXDOKOOR / MAXKOOR;
+		space->pos_alt[0].z = (LONG)old->koor.z * MAXDOKOOR / MAXKOOR;
+		space->vol_alt[0] = old->volume;
+		space->kneu = TRUE;
+	}
+	line_default (vdi_handle);
+	cube->draw (cube);
+	cube->finished (cube);
+	set_clip (TRUE, &saved);
+	line_default (vdi_handle);
+}
+
+PRIVATE VOID timeline_selection_draw (WINDOWP window, STAT_P status, RECT *visible)
+{
+	RECT body = window->scroll, selection;
+	LONG x1, x2, y1, y2;
+	WORD xy[10], first, last;
+	if (!status->timeline_selected) return;
+	first = status->timeline_sel_first; last = status->timeline_sel_last;
+	while (first <= last && !timeline_signal_visible (status, first)) first++;
+	while (last >= first && !timeline_signal_visible (status, last)) last--;
+	if (first > last) return;
+	body.x += PUF_FIXED_WIDTH;
+	body.w -= PUF_FIXED_WIDTH;
+	body.y += PUF_HEADER_HEIGHT;
+	body.h -= PUF_HEADER_HEIGHT;
+	if (body.w <= 0 || body.h <= 0 || !rc_intersect (visible, &body)) return;
+	x1 = (LONG)window->scroll.x + PUF_FIXED_WIDTH +
+	     status->timeline_sel_start * status->timeline_zoom - window->doc.x - 2;
+	x2 = (LONG)window->scroll.x + PUF_FIXED_WIDTH +
+	     status->timeline_sel_end * status->timeline_zoom - window->doc.x + 2;
+	y1 = timeline_track_top (window, status, first) + 1;
+	y2 = timeline_track_top (window, status, last) + timeline_track_height (status) - 2;
+	if (x1 < body.x) x1 = body.x;
+	if (x2 >= body.x + body.w) x2 = body.x + body.w - 1;
+	if (y1 < body.y) y1 = body.y;
+	if (y2 >= body.y + body.h) y2 = body.y + body.h - 1;
+	if (x1 > x2 || y1 > y2) return;
+	selection = body;
+	set_clip (TRUE, &selection);
+	vswr_mode (vdi_handle, MD_XOR);
+	vsl_type (vdi_handle, DOTTED);
+	xy[0] = xy[8] = (WORD)x1; xy[1] = xy[9] = (WORD)y1;
+	xy[2] = (WORD)x2; xy[3] = (WORD)y1;
+	xy[4] = (WORD)x2; xy[5] = (WORD)y2;
+	xy[6] = (WORD)x1; xy[7] = (WORD)y2;
+	v_pline (vdi_handle, 5, xy);
+	line_default (vdi_handle);
+}
+
 GLOBAL VOID wi_draw_mod (WINDOWP window)
 {
-	RTMCLASSP	module = Module (window);
-	RECT		r;
-	WORD		h = gl_hbox, w = gl_wbox, x0, y0, offset;
-	STRING	s;
-	STAT_P	status;
+	STAT_P status = Module(window)->status;
+	RECT saved = clip, area;
+	LONG first, last, index, current, value_index, x, step, millis;
+	WORD row, lane, y, value, py, count, xy[256];
+	WORD left = window->scroll.x + PUF_FIXED_WIDTH;
+	WORD right = window->scroll.x + window->scroll.w;
+	WORD track_height = timeline_track_height (status), lane_height = timeline_lane_height (status);
+	STRING text;
+	KOOR_SINGLE *koor;
 
-	clr_scroll (window);
-#ifdef TEST
-	if (module)
+	if (!status->timeline_cube_update) clr_scroll (window);
+	if (!status->koors_p || status->timeline_zoom <= 0) return;
+	text_default (vdi_handle);
+	InvalidVdiTextState ();
+	line_default (vdi_handle);
+	timeline_init_font (status);
+	sprintf (text, "+/- %dpx", status->timeline_zoom);
+	v_gtext (vdi_handle, window->scroll.x + 2, window->scroll.y + 1, text);
+
+	area = window->scroll;
+	area.x = left;
+	area.w = right - left;
+	area.h = PUF_HEADER_HEIGHT;
+	if (area.w > 0 && rc_intersect (&saved, &area))
 	{
-		status = module->status;
-		/* X-Y-Offsets holen */
-		rc_copy (&window->scroll, &r);
-		x0 = r.x;
-		y0 = r.y;
-	
-		text_default(vdi_handle);
-		/* Zeitmessung */
-		sprintf(s, "Interrupt:     %8ld msec", (status->stop_cl - status->start_cl));
-		v_gtext (vdi_handle, x0 + 2 * w, y0 + 5*h, s);
-		sprintf(s, "Window-Update: %8ld msec", (MidiGetTime() - status->last_update) );
-		v_gtext (vdi_handle, x0 + 2 * w, y0 + 6*h, s);
-		status->last_update = MidiGetTime ();
-	} /* if */
-#endif
+		set_clip (TRUE, &area);
+		step = 1;
+		while (step * status->timeline_zoom < 12 * gl_wchar) step *= 2;
+		first = (window->doc.x / (step * status->timeline_zoom)) * step;
+		last = (window->doc.x + window->scroll.w - PUF_FIXED_WIDTH) / status->timeline_zoom;
+		for (index = first; index <= last && index <= (LONG)status->max_events; index += step)
+		{
+			x = (LONG)left + index * status->timeline_zoom - window->doc.x;
+			millis = index * QUANT;
+			sprintf (text, "%02ld:%02ld.%03ld", millis / 60000,
+			         (millis / 1000) % 60, millis % 1000);
+			v_gtext (vdi_handle, (WORD)x + 2, window->scroll.y + 1, text);
+			timeline_line ((WORD)x, window->scroll.y + gl_hchar + 1,
+			               (WORD)x, window->scroll.y + gl_hchar + 3);
+		}
+		set_clip (TRUE, &saved);
+	}
+
+	area = window->scroll;
+	area.y += PUF_HEADER_HEIGHT;
+	area.h -= PUF_HEADER_HEIGHT;
+	area.w = PUF_FIXED_WIDTH < area.w ? PUF_FIXED_WIDTH : area.w;
+	current = status->timeline_render_locked ? status->timeline_render_pos :
+	          timeline_index (status->posit, status->max_events);
+	value_index = status->timeline_render_locked ? status->timeline_render_value_pos :
+	              timeline_value_index (status);
+
+	if (area.h > 0 && area.w > 0 && rc_intersect (&saved, &area))
+	{
+		set_clip (TRUE, &area);
+		timeline_value_font (status);
+		for (row = 0; row < MAXSIGNALS; row++)
+		{
+			LONG row_y = timeline_track_top (window, status, row);
+			if (row_y < 0 || row_y + track_height <= area.y || row_y >= area.y + area.h) continue;
+			y = (WORD)row_y;
+			koor = status->timeline_render_locked ?
+			       &status->timeline_render_values.koor[row] :
+			       &status->koors_p[value_index].koor[row];
+			sprintf (text, "%d", row);
+			v_gtext (vdi_handle, window->scroll.x + 2, y + 2, text);
+			timeline_cube (status->timeline_cube, status->timeline_cube_work,
+			               window->scroll.x + 2 * gl_wchar,
+			               y + (track_height - PUF_CUBE_SIZE) / 2, koor,
+			               &status->timeline_last_values.koor[row],
+			               status->timeline_cube_update && status->timeline_render_locked &&
+			               status->timeline_last_valid);
+			for (lane = 0; lane < 4; lane++)
+			{
+				DISPOBJP object;
+				if (!timeline_lane_visible (status, lane)) continue;
+				object = timeline_text (window, status, row, lane);
+				if (!object) continue;
+				{
+					RECT text_area = object->work;
+					if (!rc_intersect (&saved, &text_area)) continue;
+				}
+				SetTextDispobjValue (object, timeline_value (koor, lane));
+				object->reset (object);
+				object->start (object);
+				object->draw (object);
+				object->finished (object);
+			}
+			timeline_line (window->scroll.x, y + track_height - 1,
+			               right - 1, y + track_height - 1);
+		}
+	}
+
+	text_default (vdi_handle);
+	InvalidVdiTextState ();
+	area = window->scroll;
+	area.x = left;
+	area.w = right - left;
+	area.y += PUF_HEADER_HEIGHT;
+	area.h -= PUF_HEADER_HEIGHT;
+	if (area.w > 0 && area.h > 0 && rc_intersect (&saved, &area))
+	{
+		set_clip (TRUE, &area);
+		first = (window->doc.x + area.x - left) / status->timeline_zoom;
+		if (first > 0) first--;
+		last = (window->doc.x + area.x + area.w - left) / status->timeline_zoom + 1;
+		if (last > (LONG)status->max_events) last = status->max_events;
+		for (row = 0; row < MAXSIGNALS; row++)
+		{
+			LONG row_y = timeline_track_top (window, status, row);
+			if (row_y < 0 || row_y + track_height <= area.y || row_y >= area.y + area.h) continue;
+			y = (WORD)row_y;
+			timeline_line (left, y + track_height - 1,
+			               right - 1, y + track_height - 1);
+			for (lane = 0; lane < 4; lane++)
+			{
+				count = 0;
+				for (index = first; index <= last; index++)
+				{
+					value = timeline_value (&status->koors_p[index].koor[row], lane);
+					py = y + 4 + lane * lane_height +
+					     PUF_PLOT_ROWS - 1 - timeline_level (value, lane);
+					x = (LONG)left + index * status->timeline_zoom - window->doc.x;
+					xy[count * 2] = (WORD)x;
+					xy[count * 2 + 1] = py;
+					count++;
+					if (count == 128 || index == last)
+					{
+						if (count > 1) v_pline (vdi_handle, count, xy);
+						xy[0] = xy[(count - 1) * 2];
+						xy[1] = xy[(count - 1) * 2 + 1];
+						count = 1;
+					}
+				}
+			}
+		}
+	}
+	timeline_selection_draw (window, status, &saved);
+	if (status->timeline_cursor_valid && status->timeline_cursor_drawn != current)
+	{
+		LONG old_x = (LONG)left + status->timeline_cursor_drawn * status->timeline_zoom - window->doc.x;
+		if (old_x >= saved.x && old_x < saved.x + saved.w)
+			status->timeline_cursor_valid = FALSE;
+	}
+	{
+		LONG x = (LONG)left + current * status->timeline_zoom - window->doc.x;
+		if (x >= saved.x && x < saved.x + saved.w && saved.y < window->scroll.y + window->scroll.h &&
+		    saved.y + saved.h > window->scroll.y + PUF_HEADER_HEIGHT)
+		{
+			timeline_cursor (window, status, current, &saved);
+			status->timeline_cursor_drawn = current;
+			status->timeline_cursor_valid = TRUE;
+		}
+	}
+	set_clip (TRUE, &saved);
 } /* wi_draw_mod */
+
+PRIVATE VOID timeline_redraw_view (WINDOWP window)
+{
+	RECT area = window->scroll;
+	area.x += PUF_FIXED_WIDTH;
+	area.w -= PUF_FIXED_WIDTH;
+	if (area.w > 0) redraw_window (window, &area);
+}
+
+PRIVATE VOID timeline_draw_text (WINDOWP window, STAT_P status, WORD row, WORD lane,
+                                 KOOR_SINGLE *koor)
+{
+	RECT area, visible, saved = clip;
+	DISPOBJP object = timeline_text (window, status, row, lane);
+	WORD handle;
+	if (!object) return;
+	SetTextDispobjValue (object, timeline_value (koor, lane));
+	if (!object->new) return;
+	area = object->work;
+	if (window->opened > 0)
+	{
+		handle = window->handle;
+		wind_get (handle, WF_FIRSTXYWH, &visible.x, &visible.y, &visible.w, &visible.h);
+		while (visible.w > 0 && visible.h > 0)
+		{
+			if (rc_intersect (&area, &visible))
+			{
+				set_clip (TRUE, &visible);
+				object->start (object);
+				object->draw (object);
+			}
+			wind_get (handle, WF_NEXTXYWH, &visible.x, &visible.y, &visible.w, &visible.h);
+		}
+	}
+	else
+	{
+		set_clip (TRUE, &area);
+		object->start (object);
+		object->draw (object);
+	}
+	object->finished (object);
+	set_clip (TRUE, &saved);
+}
+
+PRIVATE VOID timeline_delete_selection (WINDOWP window, BOOLEAN all, BOOLEAN from_position)
+{
+	STAT_P status = Module(window)->status;
+	LONG start, end;
+	WORD first, last, signal;
+	BOOLEAN deleted = FALSE;
+	if (status->play || status->record) { beep (); return; }
+	if (all)
+	{
+		start = 1; end = status->max_events; first = 0; last = MAXSIGNALS - 1;
+	}
+	else if (status->timeline_selected)
+	{
+		start = status->timeline_sel_start; end = status->timeline_sel_end;
+		first = status->timeline_sel_first; last = status->timeline_sel_last;
+		if (status->timeline_sel_all)
+			deleted = timeline_delete (status, start, end, 0, MAXSIGNALS - 1);
+		else
+			for (signal = first; signal <= last; signal++)
+				if (timeline_signal_visible (status, signal))
+					deleted |= timeline_delete (status, start, end, signal, signal);
+		if (!deleted) { beep (); return; }
+		status->timeline_selected = FALSE;
+		window->milli = 1;
+		timeline_redraw_view (window);
+		return;
+	}
+	else if (from_position)
+	{
+		start = timeline_index (status->posit, status->max_events);
+		if (start < 1) start = 1;
+		end = status->max_events; first = 0; last = MAXSIGNALS - 1;
+	}
+	else return;
+	if (!timeline_delete (status, start, end, first, last)) { beep (); return; }
+	status->timeline_selected = FALSE;
+	window->milli = 1;
+	timeline_redraw_view (window);
+}
+
+PRIVATE BOOLEAN timeline_drag_selection (WINDOWP window, WORD anchor_x, WORD anchor_y, WORD x, WORD y)
+{
+	STAT_P status = Module(window)->status;
+	WORD left = window->scroll.x + PUF_FIXED_WIDTH;
+	WORD right = window->scroll.x + window->scroll.w;
+	WORD first, last, anchor_row, current_row;
+	BOOLEAN ruler = anchor_y < window->scroll.y + PUF_HEADER_HEIGHT;
+	BOOLEAN changed;
+	if (x < left) x = left;
+	if (x >= right) x = right - 1;
+	if (y < window->scroll.y + PUF_HEADER_HEIGHT)
+		y = window->scroll.y + PUF_HEADER_HEIGHT;
+	if (y >= window->scroll.y + window->scroll.h)
+		y = window->scroll.y + window->scroll.h - 1;
+	anchor_row = ruler ? 0 : timeline_row (window, anchor_y);
+	current_row = ruler ? MAXSIGNALS - 1 : timeline_row (window, y);
+	if (anchor_row < 0 || current_row < 0) return FALSE;
+	first = anchor_row < current_row ? anchor_row : current_row;
+	last = anchor_row > current_row ? anchor_row : current_row;
+	changed = timeline_set_selection (status, timeline_sample (window, anchor_x),
+	                                 timeline_sample (window, x), first, last);
+	if (status->timeline_selected) status->timeline_sel_all = ruler;
+	return changed;
+}
+
+PRIVATE VOID wi_click_timeline (WINDOWP window, MKINFO *mk)
+{
+	WORD x, y, buttons, modifiers;
+	WORD left = window->scroll.x + PUF_FIXED_WIDTH;
+	WORD right = window->scroll.x + window->scroll.w;
+	if (!inside (mk->mox, mk->moy, &window->scroll) || mk->mox < left ||
+	    mk->mox >= right || !(mk->momask & 1)) return;
+	x = mk->mox; y = mk->moy;
+	do
+	{
+		if (timeline_drag_selection (window, mk->mox, mk->moy, x, y))
+			timeline_redraw_view (window);
+		if (!(mk->mobutton & 1)) break;
+		graf_mkstate (&x, &y, &buttons, &modifiers);
+		if (!(buttons & 1))
+		{
+			if (timeline_drag_selection (window, mk->mox, mk->moy, x, y))
+				timeline_redraw_view (window);
+			break;
+		}
+		evnt_timer (10);
+	} while (TRUE);
+}
+
+PRIVATE BOOLEAN wi_key_timeline (WINDOWP window, MKINFO *mk)
+{
+	STAT_P status = Module(window)->status;
+	WORD zoom = status->timeline_zoom;
+	LONG anchor = window->doc.x / zoom;
+	if (mk->scan_code == DELETE || mk->scan_code == BACKSPACE || mk->ascii_code == DEL)
+	{
+		timeline_delete_selection (window, FALSE, FALSE);
+		return TRUE;
+	}
+	if (mk->scan_code == ESCAPE || mk->ascii_code == ESC)
+	{
+		if (status->timeline_selected)
+		{
+			status->timeline_selected = FALSE;
+			timeline_redraw_view (window);
+		}
+		return TRUE;
+	}
+	if (mk->ascii_code == '+' || mk->scan_code == PLUS)
+	{
+		if (zoom < 16) zoom *= 2;
+	}
+	else if (mk->ascii_code == '-' || mk->scan_code == MINUS)
+	{
+		if (zoom > 1) zoom /= 2;
+	}
+	else return wi_key_obj (window, mk);
+	if (zoom != status->timeline_zoom)
+	{
+		RTMCLASSP module = Module(window);
+		status->timeline_zoom = zoom;
+		if (module->actual && module->actual->setup)
+			((SET_P)module->actual->setup)->breite = zoom;
+		window->doc.x = anchor * zoom;
+		timeline_extent (window, status);
+		set_sliders (window, HORIZONTAL, SLPOS | SLSIZE);
+		timeline_redraw_view (window);
+		{
+			RECT area = window->scroll;
+			area.w = PUF_FIXED_WIDTH < area.w ? PUF_FIXED_WIDTH : area.w;
+			area.h = PUF_HEADER_HEIGHT < area.h ? PUF_HEADER_HEIGHT : area.h;
+			if (area.w > 0 && area.h > 0) redraw_window (window, &area);
+		}
+	}
+	return TRUE;
+}
+
+PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
+{
+	LONG current = timeline_index (status->posit, status->max_events);
+	LONG cursor = current * status->timeline_zoom;
+	LONG width = window->scroll.w - PUF_FIXED_WIDTH;
+	LONG max_left = window->doc.w - window->scroll.w;
+	LONG left = window->doc.x;
+	RECT area;
+
+	status->timeline_render_pos = current;
+	status->timeline_render_value_pos = timeline_value_index (status);
+	status->timeline_render_values = status->koors_p[status->timeline_render_value_pos];
+	status->timeline_render_locked = TRUE;
+	if (max_left < 0) max_left = 0;
+	if (status->play) window->doc.x = timeline_page (cursor, left, width, max_left);
+	if (!status->timeline_last_valid)
+	{
+		set_sliders (window, HORIZONTAL, SLPOS);
+		redraw_window (window, &window->scroll);
+	}
+	else
+	{
+		WORD row, lane;
+		RECT body = window->scroll;
+		LONG body_top = (LONG)window->scroll.y + PUF_HEADER_HEIGHT;
+		LONG body_bottom = (LONG)window->scroll.y + window->scroll.h;
+		body.y += PUF_HEADER_HEIGHT;
+		body.h -= PUF_HEADER_HEIGHT;
+		body.w = PUF_FIXED_WIDTH < body.w ? PUF_FIXED_WIDTH : body.w;
+		if (window->opened > 0) hide_mouse ();
+		for (row = 0; row < MAXSIGNALS; row++)
+		{
+			KOOR_SINGLE *old = &status->timeline_last_values.koor[row];
+			KOOR_SINGLE *new = &status->timeline_render_values.koor[row];
+			LONG top = timeline_track_top (window, status, row);
+			if (top < 0 || top + timeline_track_height (status) <= body_top || top >= body_bottom ||
+			    body.w <= 0 || body.h <= 0) continue;
+			if (old->koor.x != new->koor.x || old->koor.y != new->koor.y ||
+			    old->koor.z != new->koor.z)
+			{
+				area.x = window->scroll.x + 2 * gl_wchar;
+				area.y = (WORD)(top + (timeline_track_height (status) - PUF_CUBE_SIZE) / 2);
+				area.w = area.h = PUF_CUBE_SIZE;
+				if (rc_intersect (&body, &area))
+				{
+					status->timeline_cube_update = TRUE;
+					redraw_window (window, &area);
+					status->timeline_cube_update = FALSE;
+				}
+			}
+			for (lane = 0; lane < 4; lane++)
+			{
+				if (!timeline_lane_visible (status, lane) ||
+				    timeline_value (old, lane) == timeline_value (new, lane)) continue;
+				area.x = window->scroll.x + 54 + 2 * gl_wchar;
+				area.y = (WORD)(top + 4 + lane * timeline_lane_height (status));
+				area.x -= 1;
+				area.y -= 2;
+				area.w = 8 * status->timeline_font_width;
+				area.h = status->timeline_font_height + 4;
+				if (rc_intersect (&body, &area))
+				{
+					timeline_draw_text (window, status, row, lane, new);
+				}
+			}
+		}
+		if (window->doc.x != left)
+		{
+			set_sliders (window, HORIZONTAL, SLPOS);
+			status->timeline_cursor_valid = FALSE;
+			timeline_redraw_view (window);
+		}
+		else
+		/* Redraw the full traversed range in case several samples were recorded. */
+		{
+			LONG first = current < status->timeline_last_pos ? current : status->timeline_last_pos;
+			LONG last = current > status->timeline_last_pos ? current : status->timeline_last_pos;
+			LONG edge = (LONG)window->scroll.x + PUF_FIXED_WIDTH;
+			LONG right_edge = (LONG)window->scroll.x + window->scroll.w;
+			LONG start = edge + first * status->timeline_zoom - window->doc.x -
+			             status->timeline_zoom - 2;
+			LONG end = edge + last * status->timeline_zoom - window->doc.x +
+			           status->timeline_zoom + 2;
+			if (start < edge) start = edge;
+			if (end > right_edge) end = right_edge;
+			if (status->record && start < end)
+			{
+				area = window->scroll;
+				area.x = (WORD)start;
+				area.w = (WORD)(end - start);
+				redraw_window (window, &area);
+			}
+			else if (current != status->timeline_last_pos)
+			{
+				if (status->timeline_cursor_valid)
+					timeline_cursor (window, status, status->timeline_cursor_drawn, NULL);
+				timeline_cursor (window, status, current, NULL);
+				status->timeline_cursor_drawn = current;
+				status->timeline_cursor_valid = TRUE;
+			}
+		}
+		if (window->opened > 0) show_mouse ();
+	}
+	status->timeline_last_pos = current;
+	status->timeline_last_values = status->timeline_render_values;
+	status->timeline_last_valid = TRUE;
+	status->timeline_render_locked = FALSE;
+}
 
 /*****************************************************************************/
 /* Zeitablauf für Fenster                                                    */
@@ -1455,14 +2377,14 @@ PRIVATE VOID wi_timer_mod (WINDOWP window)
 		{
 			window->milli = 1;		/* Rest beim nächsten Zeitereignis */
 			if (window->opened > 0)
-				redraw_window (window, &window->scroll);
+				timeline_update (window, status);
 			return;
 		} /* if */
 	} /* if */
 	window->milli = 0; /* Timer b.a.w. abschalten */
 
 	if (window->opened >0)
-		redraw_window(window, &window->scroll);
+		timeline_update (window, status);
 
 } /* wi_timer_mod */
 
@@ -1483,6 +2405,8 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 	{
 		
 		WINDOW_INITOBJ_OBJ
+		if (!winit.w) window->scroll.w = INITW;
+		if (!winit.h) window->scroll.h = INITH;
 
 		window->flags     = FLAGS;
 		window->icon      = icon;
@@ -1510,6 +2434,8 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 		window->menu      = menu;
 		window->hndl_menu = handle_menu_mod;
 		window->draw		= wi_draw_mod;
+		window->click		= wi_click_timeline;
+		window->key       = wi_key_timeline;
 		window->timer     = wi_timer_mod;
 		window->timer     = wi_timer_mod;
 		window->showinfo  = info_mod;
@@ -1527,22 +2453,29 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 
 PUBLIC BOOLEAN open_mod (WORD icon)
 {
-	BOOLEAN ok;
+	BOOLEAN ok = FALSE;
 	WINDOWP window;
+	STAT_P status;
 	
 	window = search_window (CLASS_PUF, SRCH_ANY, icon);
 			
 	if (window != NULL)
 	{
+		status = Status(window);
 		if (window->opened == 0)
 		{	
-			if (! open_window (window)) hndl_alert (ERR_NOOPEN);
+			if (!timeline_init_cube (window)) return FALSE;
+			timeline_extent (window, status);
+			status->timeline_last_valid = FALSE;
+			ok = open_window (window);
+			if (!ok) hndl_alert (ERR_NOOPEN);
 		} /* if */
-		else top_window (window);
+		else
+		{
+			top_window (window);
+			ok = TRUE;
+		}
 	} /* if */
-			
-	ok= window !=0;
-			
 	return (ok);
 } /* open_mod */
 
@@ -1683,6 +2616,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		mem_set(status, 0, (UWORD) sizeof(STATUS));
 		status->play = FALSE;
 		status->note_off = FALSE;
+		status->timeline_zoom = PUF_DEFAULT_ZOOM;
 
 		/* Temporärer Event */
 		status->tmp_event.koors 	= &status->tmp_koors;
@@ -1703,6 +2637,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		/* Modul-Struktur einbinden */
 		window->module		= (VOID*) module;
 		module->window		= window;
+		timeline_extent (window, status);
 		refNum				= init_midishare();
 		module->special	= (LONG) refNum;
 		modulep[refNum]	= module;
@@ -1731,6 +2666,7 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
 	STAT_P	status = module->status;
 	WORD		count = 0;
 	PUFEVP	event, header;
+	WORD row, lane;
 		
 	if (msh_available)
 	{
@@ -1745,6 +2681,15 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
 	} /* if */
 	sprintf (s, "%ld Events werden freigegeben ...", status->max_events);
 	daktstatus(" PUF-Terminierung ", s);
+	if (status->timeline_cube)
+	{
+		status->timeline_cube->delete (status->timeline_cube);
+		status->timeline_cube = NULL;
+	}
+	for (row = 0; row < MAXSIGNALS; row++)
+		for (lane = 0; lane < 4; lane++)
+			if (status->timeline_text[row][lane])
+				status->timeline_text[row][lane]->delete (status->timeline_text[row][lane]);
 
 #if false
 	header = status->header;
@@ -1859,8 +2804,8 @@ PRIVATE VOID init_standard (RTMCLASSP module)
 	standard->anz_y = TRUE;
 	standard->anz_z = TRUE;
 	standard->anz_vol = TRUE;
-	standard->breite = 5;
-	standard->hoehe = 5;
+	standard->breite = PUF_DEFAULT_ZOOM;
+	standard->hoehe = PUF_DEFAULT_HEIGHT;
 	standard->reihenfolge = RSIGNALE;
 } /* init_standard */
 
@@ -2121,6 +3066,11 @@ for (i = 0; i < NUM_OBS; i++)
 
 #endif
 
+	puf_menu[MPUFDELETEREST].ob_spec.free_string = "  L\224schen Auswahl/Pos. \001DEL";
+	puf_setup[PUFANZXT].ob_spec.free_string = "~x";
+	puf_setup[PUFANZY + 1].ob_spec.free_string = "~y";
+	puf_setup[PUFANZZ + 1].ob_spec.free_string = "~z";
+	puf_setup[PUFANZVOL + 1].ob_spec.free_string = "~v";
 	fix_objs (puf_menu, TRUE);
 	fix_objs (puf_setup, TRUE);
 	fix_objs (puf_shelp, TRUE);

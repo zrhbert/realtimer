@@ -93,6 +93,78 @@ Notes:
 - There is no MIDI input. MIDI output goes to `midi-out.bin`.
 - Cmd+Q quits, Cmd+, opens the setup, and Shift+Cmd+M releases the mouse.
 
+## PUF timeline prototype
+
+Open the PUF window to inspect its buffer. Each track shows its signal number,
+a wireframe position preview, X/Y/Z/V values and four value curves. Signal 0 is
+the lead position. The ruler is in minutes, seconds and milliseconds; samples
+are spaced 125 ms apart. Each value lane uses 16 plotted rows for the normal
+coordinate range (-63 to 63) or volume range (0 to 127). During recording the
+cube and numerical values show the most recently recorded sample. The numerical
+values use the native small system font when available to avoid overlap.
+Changed cube positions use incremental crosshair redraws; the wireframe is
+redrawn only when the preview itself needs a full redraw.
+KOO and PUF use native-font text display objects with dirty-value updates.
+PUF supplies explicit buffer values rather than KOO's variables, and its
+objects clear padded cells so changed text does not redraw the window. During
+playback the cursor uses XOR; only recording or a page change redraws a
+timeline strip.
+In the PUF setup, Anzeige 0–8 hides or shows individual signal tracks; hidden
+tracks are omitted from the display and from track-range deletion; ruler
+selection still applies to all signals. The x/y/z/v
+checkboxes control their numerical text only; the curves remain visible.
+Größe B sets pixels per sample (1–16), and H sets pixels per value lane
+(18–64; larger system fonts may require a higher minimum). The `+` / `-`
+keys update B as well.
+
+Use the window sliders to scroll, and `+` / `-` to zoom horizontally; the
+current pixels per sample appear above the position previews. The
+signal number, cube and values remain fixed during horizontal scrolling.
+During playback the view follows the play position by pages, including after
+manual scrolling away from it. The buffer has no recorded-length marker, so
+the display includes unrecorded capacity. Drag horizontally in a signal track
+to select samples, or vertically across tracks to select several signals.
+Drag from the ruler to select all signals. Delete removes the selected time
+and shifts later samples earlier for the selected signals; the vacated tail
+is cleared. Escape clears the selection. Editing is available while stopped.
+The Commands menu also offers deletion from the current position or of all
+samples; these commands affect all signals.
+
+## scsi2pi_image.py — bootable disk image for a real Atari
+
+Builds Realtimer (unless `--no-build`) and writes `build/scsi2pi/realtimer.hds`,
+a 50 MB SCSI hard disk image that boots with HDDRIVER, for SCSI2Pi (or any
+other SCSI/ACSI emulator that takes raw images). It needs your HDDRIVER
+distribution, by default `../GEMDOS_Disks/INST/hddr1302` (`--hddriver`).
+
+    python3 tools/scsi2pi_image.py               # make, write the image
+    python3 tools/scsi2pi_image.py --no-build    # use the current realtim5.prg
+    python3 tools/scsi2pi_image.py --size 100    # 8 to 512 MB
+
+The image extends HDDRIVER's own bootable `hddr*_scsi.img`: its root sector
+with the boot loader and the partition's boot code are kept, and only the
+sizes and BPBs are changed. Like that image it is TOS/Windows-compatible: the
+single FAT16 partition C: has a DOS boot sector (sector 32, 512-byte sectors)
+for macOS and an Atari boot sector (sector 33) that describes the same file
+system with the larger logical sectors TOS needs above 32 MB (1 KB at 50 MB).
+The script mounts the DOS view on the Mac to copy the files:
+
+- `HDDRIVER.SYS` (the distribution's `AUTO\HDDRIVER.PRG`) and the HDDRIVER
+  tools in `C:\HDDR1302`, e.g. `HDDRUTIL.APP` to configure the driver.
+- `C:\REALTIM5\`: `REALTIM5.PRG` (the TT build, `--prg` for another one),
+  the resources, `realtim5.err`, `INTRFACE.INF`, `SETUPS`, `INFOS` and an
+  empty `CLIPBRD`.
+
+Nothing is started automatically; open `C:\REALTIM5\REALTIM5.PRG` from the
+desktop. The image can also be mounted on the Mac (`hdiutil attach -imagekey
+diskimage-class=CRawDiskImage realtimer.hds`) to exchange files. Booting it
+was tested in Hatari as a TT with TOS 3.06 (`--scsi 0=realtimer.hds`).
+
+On SCSI2Pi, copy the image to the Pi's image folder and attach it as a hard
+disk, e.g. `s2p -i 0 realtimer.hds`; the `.hds` extension selects a SCSI hard
+disk. On a TT or Falcon the NVRAM boot preference should be TOS. HDDRIVER is
+commercial software: the image contains your copy, so do not share it.
+
 ## hatari_control.py — drive Realtimer in Hatari without touching its window
 
 An optional debugging aid. It launches Hatari the same way the VS Code

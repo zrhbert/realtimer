@@ -6,7 +6,50 @@
 #define destroy_obj test_puf_destroy_obj
 #define var_get_value test_puf_var_get_value
 #define update_var test_puf_update_var
+#define redraw_window test_puf_redraw_window
+#define set_sliders test_puf_set_sliders
+#define clr_scroll test_puf_clr_scroll
+#define v_gtext test_puf_v_gtext
+#define v_pline test_puf_v_pline
+#define SetTextDispobjValue test_puf_set_text_value
 #include "../src/puf.c"
+#undef redraw_window
+#undef set_sliders
+#undef clr_scroll
+#undef v_gtext
+#undef v_pline
+#undef SetTextDispobjValue
+
+extern VOID redraw_window (WINDOWP window, CONST RECT *area);
+extern VOID set_sliders (WINDOWP window, WORD which, WORD mode);
+extern VOID clr_scroll (WINDOWP window);
+extern VOID v_gtext (WORD handle, WORD x, WORD y, const char *text);
+extern VOID v_pline (WORD handle, WORD count, WORD *xy);
+extern BOOL SetTextDispobjValue (DISPOBJP object, LONG value);
+
+static int capture_redraws, render_redraws, redraw_count;
+static int text_draws, cursor_draws;
+
+BOOL test_puf_set_text_value (DISPOBJP object, LONG value)
+{
+	BOOL changed = SetTextDispobjValue (object, value);
+	if (capture_redraws && changed) text_draws++;
+	return changed;
+}
+
+VOID test_puf_v_gtext (WORD handle, WORD x, WORD y, const char *text)
+{
+	if (capture_redraws && strlen (text) == 6 && strchr ("XYZV", text[0]))
+		text_draws++;
+	v_gtext (handle, x, y, text);
+}
+
+VOID test_puf_v_pline (WORD handle, WORD count, WORD *xy)
+{
+	if (capture_redraws && count == 2 && xy[0] == xy[2] && xy[1] != xy[3])
+		cursor_draws++;
+	v_pline (handle, count, xy);
+}
 
 static STATUS state;
 static SETUP setup;
@@ -16,6 +59,43 @@ static WINDOW window;
 static PUFEVENT head, events[5];
 static LONG output_variables[MAXSYSVARS];
 static int resets, freed_buffers, freed_locator, destroyed;
+static RECT redraws[16];
+static int clear_count, cube_draws, cube_full_draws, cube_incremental_draws;
+static VOID (*original_cube_draw) (DISPOBJP);
+
+static VOID test_cube_draw (DISPOBJP cube)
+{
+	cube_draws++;
+	if (cube->new) cube_full_draws++;
+	if (cube->status->space.kneu && !cube->new) cube_incremental_draws++;
+	original_cube_draw (cube);
+}
+
+VOID test_puf_clr_scroll (WINDOWP window)
+{
+	if (capture_redraws) clear_count++;
+	clr_scroll (window);
+}
+
+VOID test_puf_redraw_window (WINDOWP window, CONST RECT *area)
+{
+	if (!capture_redraws)
+		redraw_window (window, area);
+	else if (redraw_count < 16)
+	{
+		redraws[redraw_count++] = *area;
+		if (render_redraws)
+		{
+			set_clip (TRUE, area);
+			wi_draw_mod (window);
+		}
+	}
+}
+
+VOID test_puf_set_sliders (WINDOWP window, WORD which, WORD mode)
+{
+	if (!capture_redraws) set_sliders (window, which, mode);
+}
 
 LONG test_puf_var_get_value (RTMCLASSP var, UWORD variable)
 {
@@ -80,6 +160,633 @@ static VOID reset_probe (RTMCLASSP module)
 	resets++;
 }
 
+static PUF_INF *record_probe (RTMCLASSP module, PUF_INF *event)
+{
+	event->koors->koor[1].koor.x = 37;
+	event->koors->koor[1].koor.y = -22;
+	event->koors->koor[1].koor.z = 11;
+	event->koors->koor[1].volume = 93;
+	return event;
+}
+
+int test_puf_timeline_render (FILE *out)
+{
+	static WORD text_pixels[256 * 64], cube_pixels[48 * 48], text_snapshot[256 * 64];
+	STATUS display = {0};
+	RTMCLASS display_module = {0};
+	EDIT display_edit = {0};
+	SETUP display_setup = {0};
+	WINDOW display_window = {0};
+	KOOR_ALL samples[3] = {0};
+	RECT old_desk = desk, old_clip = clip;
+	WORD old_handle = vdi_handle, old_wchar = gl_wchar, old_hchar = gl_hchar;
+	WORD work_in[11], work_out[57], width, height, cell_width, cell_height;
+	WORD x, y, pixel, color, tick, background, text_x, text_y, cube_x, cube_y;
+	WORD min_x, max_x, min_y, max_y;
+	WORD attributes[10], extent[8], font_height, font_width, glyph_rows[4];
+	POINT_2D point;
+	SPACESTATP space;
+	RECT cube_work;
+	int i, different_text, different_cube, next_fits, failures = 0;
+
+	if (appl_init () < 0)
+	{
+		fputs ("FAIL initializing AES for PUF timeline rendering\n", out);
+		return 1;
+	}
+	vdi_handle = graf_handle (&width, &height, &cell_width, &cell_height);
+	gl_wchar = width;
+	gl_hchar = height;
+	for (i = 0; i < 10; i++) work_in[i] = 1;
+	work_in[10] = RC;
+	v_opnvwk (work_in, &vdi_handle, work_out);
+	if (!vdi_handle)
+	{
+		fputs ("FAIL opening VDI workstation for PUF timeline rendering\n", out);
+		failures = 1;
+		goto done;
+	}
+	if (6 * gl_wchar > 256 || gl_hchar > 64)
+	{
+		fputs ("FAIL unsupported font size in PUF timeline rendering test\n", out);
+		failures = 1;
+		goto close_vdi;
+	}
+	desk.x = desk.y = 0;
+	desk.w = work_out[0] + 1;
+	desk.h = work_out[1] + 1;
+	display_window.scroll.x = 16;
+	display_window.scroll.y = 16;
+	display_window.scroll.w = 320;
+	display_window.scroll.h = 210;
+	display_window.module = &display_module;
+	display_module.status = &display;
+	display.koors_p = samples;
+	display.max_events = 2;
+	display.timeline_zoom = 4;
+	display.posit = 2 * QUANT;
+	display.record = display.play = TRUE;
+	display.timeline_record_pos = 1;
+	display.timeline_record_valid = TRUE;
+	samples[1].koor[0].koor.x = 37;
+	samples[2].koor[0].koor.x = -17;
+	render_redraws = TRUE;
+	if (!timeline_init_cube (&display_window))
+	{
+		fputs ("FAIL creating PUF CMO display object\n", out);
+		failures = 1;
+		goto close_vdi;
+	}
+	timeline_value_font (&display);
+	vqt_attributes (vdi_handle, attributes);
+	vqt_extent (vdi_handle, "X  -63", extent);
+	font_height = extent[5] - extent[1];
+	if (font_height < 0) font_height = -font_height;
+	font_height++;
+	font_width = extent[2] - extent[0];
+	if (font_width < 0) font_width = -font_width;
+	if (attributes[7] != display.timeline_font ||
+	    display.timeline_font_height != font_height ||
+	    display.timeline_font_width != attributes[6] ||
+	    font_height >= PUF_LANE_HEIGHT || font_width > 7 * display.timeline_font_width)
+	{
+		fprintf (out, "FAIL PUF KOO native font and non-overlapping text extent (%d %d %d %d %d %d %d %d)\n",
+		         attributes[6], attributes[7], display.timeline_font, display.timeline_font_width,
+		         display.timeline_font_height, font_width, font_height, PUF_LANE_HEIGHT);
+		failures++;
+	}
+	space = &display.timeline_cube->status->space;
+	cube_work.w = cube_work.h = display.timeline_cube_work;
+	cube_work.x = cube_work.y = (PUF_CUBE_SIZE - cube_work.w) / 2;
+	display.timeline_cube->set_work (display.timeline_cube, &cube_work);
+	min_x = min_y = PUF_CUBE_SIZE;
+	max_x = max_y = 0;
+	for (i = 0; i < space->spaceform->num_vertices; i++)
+	{
+		space->projection (display.timeline_cube, &space->spaceform->vertex[i], &point);
+		if (point.x < min_x) min_x = point.x;
+		if (point.x > max_x) max_x = point.x;
+		if (point.y < min_y) min_y = point.y;
+		if (point.y > max_y) max_y = point.y;
+	}
+	if (min_x < 0 || min_y < 0 || max_x >= PUF_CUBE_SIZE ||
+	    max_y >= PUF_CUBE_SIZE || (max_x - min_x < 40 && max_y - min_y < 40))
+	{
+		fputs ("FAIL PUF cube fit within preview square\n", out);
+		failures++;
+	}
+	cube_work.w = cube_work.h = display.timeline_cube_work + 1;
+	cube_work.x = cube_work.y = (PUF_CUBE_SIZE - cube_work.w) / 2;
+	display.timeline_cube->set_work (display.timeline_cube, &cube_work);
+	next_fits = TRUE;
+	for (i = 0; i < space->spaceform->num_vertices; i++)
+	{
+		space->projection (display.timeline_cube, &space->spaceform->vertex[i], &point);
+		if (point.x < 0 || point.x >= PUF_CUBE_SIZE ||
+		    point.y < 0 || point.y >= PUF_CUBE_SIZE) next_fits = FALSE;
+	}
+	if (next_fits)
+	{
+		fputs ("FAIL PUF cube is not maximally fitted\n", out);
+		failures++;
+	}
+	v_hide_c (vdi_handle);
+	set_clip (TRUE, &display_window.scroll);
+	wi_draw_mod (&display_window);
+	text_x = display_window.scroll.x + 54 + 2 * gl_wchar;
+	text_y = display_window.scroll.y + PUF_HEADER_HEIGHT + 4;
+	cube_x = display_window.scroll.x + 2 * gl_wchar;
+	cube_y = display_window.scroll.y + PUF_HEADER_HEIGHT + (PUF_TRACK_HEIGHT - 48) / 2;
+	for (i = 0; i < 4; i++) glyph_rows[i] = 0;
+	for (y = 0; y < 4 * PUF_LANE_HEIGHT; y++)
+		for (x = 0; x < 7 * display.timeline_font_width; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			if (pixel) glyph_rows[y / PUF_LANE_HEIGHT]++;
+		}
+	if (!glyph_rows[0] || !glyph_rows[1] || !glyph_rows[2] || !glyph_rows[3] ||
+	    glyph_rows[0] >= PUF_LANE_HEIGHT * 7 * display.timeline_font_width / 2)
+	{
+		fputs ("FAIL PUF KOO text visible in separate rows\n", out);
+		failures++;
+	}
+	original_cube_draw = display.timeline_cube->draw;
+	display.timeline_cube->draw = test_cube_draw;
+	for (y = 0; y < gl_hchar; y++)
+		for (x = 0; x < 6 * gl_wchar; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			text_pixels[y * 256 + x] = pixel;
+		}
+	for (y = 0; y < 48; y++)
+		for (x = 0; x < 48; x++)
+		{
+			v_get_pixel (vdi_handle, cube_x + x, cube_y + y, &pixel, &color);
+			cube_pixels[y * 48 + x] = pixel;
+		}
+	x = display_window.scroll.x + PUF_FIXED_WIDTH;
+	y = display_window.scroll.y + gl_hchar + 2;
+	v_get_pixel (vdi_handle, x, y, &tick, &color);
+	v_get_pixel (vdi_handle, x + 5, y, &background, &color);
+	if (tick == background)
+	{
+		fputs ("FAIL PUF timeline ruler tick\n", out);
+		failures++;
+	}
+	samples[1].koor[0].koor.x = -25;
+	wi_draw_mod (&display_window);
+	different_text = different_cube = 0;
+	for (y = 0; y < gl_hchar; y++)
+		for (x = 0; x < 6 * gl_wchar; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			if (pixel != text_pixels[y * 256 + x]) different_text++;
+			text_pixels[y * 256 + x] = pixel;
+		}
+	for (y = 0; y < 48; y++)
+		for (x = 0; x < 48; x++)
+		{
+			v_get_pixel (vdi_handle, cube_x + x, cube_y + y, &pixel, &color);
+			if (pixel != cube_pixels[y * 48 + x]) different_cube++;
+			cube_pixels[y * 48 + x] = pixel;
+		}
+	if (!different_text || !different_cube)
+	{
+		fputs ("FAIL PUF recorded-value text or CMO cube redraw\n", out);
+		failures++;
+	}
+	display.timeline_last_valid = TRUE;
+	display.timeline_last_pos = 2;
+	display.timeline_last_values = samples[1];
+	display_window.doc.w = 1000;
+	capture_redraws = TRUE;
+	redraw_count = 0;
+	timeline_update (&display_window, &display);
+	if (redraw_count != 1 || redraws[0].x < display_window.scroll.x + PUF_FIXED_WIDTH)
+	{
+		fputs ("FAIL PUF unchanged values avoid fixed display redraw\n", out);
+		failures++;
+	}
+	samples[1].koor[0].volume = 12;
+	redraw_count = 0;
+	text_draws = 0;
+	timeline_update (&display_window, &display);
+	if (redraw_count != 1 || text_draws != 1)
+	{
+		fputs ("FAIL PUF volume-only redraw\n", out);
+		failures++;
+	}
+	samples[1].koor[0].koor.x = 7;
+	redraw_count = 0;
+	text_draws = 0;
+	clear_count = cube_draws = cube_full_draws = cube_incremental_draws = 0;
+	timeline_update (&display_window, &display);
+	if (redraw_count != 2 || redraws[0].x != cube_x || text_draws != 1 ||
+	    clear_count != 1 || cube_draws != 1 || cube_full_draws != 0 ||
+	    cube_incremental_draws != 1)
+	{
+		fprintf (out, "FAIL PUF coordinate-only redraw (%d %d %d %d %d %d)\n",
+		         redraw_count, text_draws, clear_count, cube_draws, cube_full_draws, cube_incremental_draws);
+		failures++;
+	}
+	different_text = different_cube = 0;
+	for (y = 0; y < gl_hchar; y++)
+		for (x = 0; x < 6 * gl_wchar; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			if (pixel != text_pixels[y * 256 + x]) different_text++;
+		}
+	for (y = 0; y < PUF_CUBE_SIZE; y++)
+		for (x = 0; x < PUF_CUBE_SIZE; x++)
+		{
+			v_get_pixel (vdi_handle, cube_x + x, cube_y + y, &pixel, &color);
+			if (pixel != cube_pixels[y * PUF_CUBE_SIZE + x]) different_cube++;
+		}
+	if (!different_text || !different_cube)
+	{
+		fputs ("FAIL PUF partial redraw updates coordinate text and cube\n", out);
+		failures++;
+	}
+	for (y = 0; y < PUF_CUBE_SIZE; y++)
+		for (x = 0; x < PUF_CUBE_SIZE; x++)
+		{
+			v_get_pixel (vdi_handle, cube_x + x, cube_y + y, &pixel, &color);
+			cube_pixels[y * PUF_CUBE_SIZE + x] = pixel;
+		}
+	/* The same values must be identical after an explicit full redraw. */
+	display.timeline_cube->reset (display.timeline_cube);
+	capture_redraws = FALSE;
+	set_clip (TRUE, &display_window.scroll);
+	wi_draw_mod (&display_window);
+	different_cube = 0;
+	for (y = 0; y < PUF_CUBE_SIZE; y++)
+		for (x = 0; x < PUF_CUBE_SIZE; x++)
+		{
+			v_get_pixel (vdi_handle, cube_x + x, cube_y + y, &pixel, &color);
+			if (pixel != cube_pixels[y * PUF_CUBE_SIZE + x]) different_cube++;
+		}
+	if (different_cube)
+	{
+		fputs ("FAIL PUF incremental cube differs from full redraw\n", out);
+		failures++;
+	}
+	/* Stopping switches from the recorded sample to the transport sample. */
+	display.play = FALSE;
+	display.timeline_record_valid = FALSE;
+	capture_redraws = TRUE;
+	redraw_count = 0;
+	text_draws = 0;
+	timeline_update (&display_window, &display);
+	if (redraw_count != 2 || redraws[0].x != cube_x || text_draws != 2)
+	{
+		fprintf (out, "FAIL PUF stop redraw includes full value text and incremental cube (%d %d %d)\n",
+		         redraw_count, text_draws, redraws[0].x);
+		failures++;
+	}
+	for (y = 0; y < PUF_LANE_HEIGHT; y++)
+		for (x = 0; x < 7 * display.timeline_font_width; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			text_snapshot[y * 256 + x] = pixel;
+		}
+	display.play = TRUE;
+	display.timeline_record_valid = TRUE;
+	redraw_count = 0;
+	text_draws = 0;
+	timeline_update (&display_window, &display);
+	if (redraw_count != 2 || redraws[0].x != cube_x || text_draws != 2)
+	{
+		fprintf (out, "FAIL PUF restart redraw includes full value text and incremental cube (%d %d %d)\n",
+		         redraw_count, text_draws, redraws[0].x);
+		failures++;
+	}
+	different_text = 0;
+	for (y = 0; y < PUF_LANE_HEIGHT; y++)
+		for (x = 0; x < 7 * display.timeline_font_width; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			if (pixel != text_snapshot[y * 256 + x]) different_text++;
+			text_snapshot[y * 256 + x] = pixel;
+		}
+	if (!different_text)
+	{
+		fputs ("FAIL PUF stop and restart select different values\n", out);
+		failures++;
+	}
+	capture_redraws = FALSE;
+	set_clip (TRUE, &display_window.scroll);
+	wi_draw_mod (&display_window);
+	different_text = 0;
+	for (y = 0; y < PUF_LANE_HEIGHT; y++)
+		for (x = 0; x < 7 * display.timeline_font_width; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			if (pixel != text_snapshot[y * 256 + x]) different_text++;
+		}
+	if (different_text)
+	{
+		fputs ("FAIL PUF partial text redraw clips or leaves old pixels\n", out);
+		failures++;
+	}
+	display_window.doc.x = 20;
+	capture_redraws = TRUE;
+	redraw_count = 0;
+	timeline_update (&display_window, &display);
+	if (display_window.doc.x != 0 || redraw_count != 1 ||
+	    redraws[0].x != display_window.scroll.x + PUF_FIXED_WIDTH)
+	{
+		fputs ("FAIL PUF page following avoids fixed display redraw\n", out);
+		failures++;
+	}
+	display.record = FALSE;
+	display.posit = QUANT;
+	display.timeline_last_pos = 0;
+	display.timeline_cursor_drawn = 0;
+	display.timeline_cursor_valid = TRUE;
+	redraw_count = cursor_draws = 0;
+	timeline_update (&display_window, &display);
+	if (redraw_count || cursor_draws != 2)
+	{
+		fputs ("FAIL PUF playback cursor uses only XOR without window redraw\n", out);
+		failures++;
+	}
+	for (y = 0; y < 32; y++)
+	{
+		v_get_pixel (vdi_handle, display_window.scroll.x + PUF_FIXED_WIDTH + 4,
+		             display_window.scroll.y + PUF_HEADER_HEIGHT + y, &pixel, &color);
+		text_pixels[y * 256] = pixel;
+	}
+	timeline_cursor (&display_window, &display, 1, NULL);
+	timeline_cursor (&display_window, &display, 1, NULL);
+	different_text = 0;
+	for (y = 0; y < 32; y++)
+	{
+		v_get_pixel (vdi_handle, display_window.scroll.x + PUF_FIXED_WIDTH + 4,
+		             display_window.scroll.y + PUF_HEADER_HEIGHT + y, &pixel, &color);
+		if (pixel != text_pixels[y * 256]) different_text++;
+	}
+	if (different_text)
+	{
+		fputs ("FAIL PUF XOR cursor does not restore underlying pixels\n", out);
+		failures++;
+	}
+	capture_redraws = FALSE;
+	set_clip (TRUE, &display_window.scroll);
+	wi_draw_mod (&display_window);
+	for (y = 0; y < 32; y++)
+		for (x = 0; x < 64; x++)
+		{
+			v_get_pixel (vdi_handle, display_window.scroll.x + PUF_FIXED_WIDTH + x,
+			             display_window.scroll.y + PUF_HEADER_HEIGHT + y, &pixel, &color);
+			text_pixels[y * 256 + x] = pixel;
+		}
+	timeline_set_selection (&display, 1, 2, 0, 0);
+	wi_draw_mod (&display_window);
+	different_text = 0;
+	for (y = 0; y < 32; y++)
+		for (x = 0; x < 64; x++)
+		{
+			v_get_pixel (vdi_handle, display_window.scroll.x + PUF_FIXED_WIDTH + x,
+			             display_window.scroll.y + PUF_HEADER_HEIGHT + y, &pixel, &color);
+			if (pixel != text_pixels[y * 256 + x]) different_text++;
+		}
+	if (!different_text)
+	{
+		fputs ("FAIL PUF selection border is visible\n", out);
+		failures++;
+	}
+	display_module.actual = &display_edit;
+	display_edit.setup = &display_setup;
+	for (i = 0; i < MAXSIGNALS; i++) display_setup.anz_an[i] = TRUE;
+	display_setup.anz_an[1] = FALSE;
+	display_setup.anz_y = display_setup.anz_z = display_setup.anz_vol = TRUE;
+	display_setup.breite = 5;
+	display_setup.hoehe = 24;
+	timeline_apply_setup (&display_module);
+	set_clip (TRUE, &display_window.scroll);
+	wi_draw_mod (&display_window);
+	different_text = 0;
+	for (y = 0; y < display.timeline_font_height; y++)
+		for (x = 0; x < 7 * display.timeline_font_width; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + y, &pixel, &color);
+			if (pixel) different_text++;
+		}
+	if (different_text)
+	{
+		fputs ("FAIL PUF setup hides X text\n", out);
+		failures++;
+	}
+	different_text = 0;
+	for (y = 0; y < display.timeline_font_height; y++)
+		for (x = 0; x < 7 * display.timeline_font_width; x++)
+		{
+			v_get_pixel (vdi_handle, text_x + x, text_y + 24 + y, &pixel, &color);
+			if (pixel) different_text++;
+		}
+	if (!different_text)
+	{
+		fputs ("FAIL PUF setup preserves enabled Y text at configured height\n", out);
+		failures++;
+	}
+	display.timeline_cube->delete (display.timeline_cube);
+	for (i = 0; i < MAXSIGNALS; i++)
+		for (x = 0; x < 4; x++)
+			if (display.timeline_text[i][x]) display.timeline_text[i][x]->delete (display.timeline_text[i][x]);
+	v_show_c (vdi_handle, 1);
+close_vdi:
+	v_clsvwk (vdi_handle);
+done:
+	vdi_handle = old_handle;
+	gl_wchar = old_wchar;
+	gl_hchar = old_hchar;
+	desk = old_desk;
+	clip = old_clip;
+	appl_exit ();
+	return failures;
+}
+
+static int test_puf_timeline_selection (FILE *out)
+{
+	STATUS selection = {0};
+	RTMCLASS selection_module = {0};
+	WINDOW selection_window = {0};
+	KOOR_ALL koors[6] = {0};
+	TRACK_ALL tracks[6] = {0};
+	VOL_ALL volumes[6] = {0};
+	MKINFO mk = {0};
+	WORD i, signal, failures = 0;
+	selection.koors_p = koors;
+	selection.tracks_p = tracks;
+	selection.vols_p = volumes;
+	selection.max_events = 5;
+	selection.timeline_zoom = 4;
+	selection_module.status = &selection;
+	selection_window.module = &selection_module;
+	selection_window.scroll.x = selection_window.scroll.y = 16;
+	selection_window.scroll.w = 320;
+	selection_window.scroll.h = 210;
+	for (i = 0; i <= 5; i++)
+		for (signal = 0; signal < MAXSIGNALS; signal++)
+		{
+			koors[i].koor[signal].koor.x = i * 10 + signal;
+			koors[i].koor[signal].volume = i * 20 + signal;
+			tracks[i].track[signal] = i * 100 + signal;
+			volumes[i].volume[signal] = i * 30 + signal;
+		}
+	capture_redraws = TRUE;
+	render_redraws = FALSE;
+	mk.mox = selection_window.scroll.x + PUF_FIXED_WIDTH + 2 * 4;
+	mk.moy = selection_window.scroll.y + PUF_HEADER_HEIGHT + PUF_TRACK_HEIGHT + 2;
+	mk.momask = 1;
+	wi_click_timeline (&selection_window, &mk);
+	if (!selection.timeline_selected || selection.timeline_sel_start != 2 ||
+	    selection.timeline_sel_end != 2 || selection.timeline_sel_first != 1 ||
+	    selection.timeline_sel_last != 1)
+	{
+		fputs ("FAIL PUF click selects one sample and signal\n", out);
+		failures++;
+	}
+	if (!timeline_drag_selection (&selection_window, mk.mox, mk.moy,
+	                              selection_window.scroll.x + PUF_FIXED_WIDTH + 4 * 4,
+	                              selection_window.scroll.y + PUF_HEADER_HEIGHT + 2 * PUF_TRACK_HEIGHT + 2) ||
+	    selection.timeline_sel_start != 2 || selection.timeline_sel_end != 4 ||
+	    selection.timeline_sel_first != 1 || selection.timeline_sel_last != 2)
+	{
+		fputs ("FAIL PUF drag selects time and signal ranges\n", out);
+		failures++;
+	}
+	selection.timeline_selected = FALSE;
+	if (!timeline_set_selection (&selection, 4, 2, 2, 1) ||
+	    selection.timeline_sel_start != 2 || selection.timeline_sel_end != 4 ||
+	    selection.timeline_sel_first != 1 || selection.timeline_sel_last != 2)
+	{
+		fputs ("FAIL PUF selection normalizes reversed time and signals\n", out);
+		failures++;
+	}
+	selection.play = TRUE;
+	if (timeline_delete (&selection, 2, 4, 1, 2))
+	{
+		fputs ("FAIL PUF deletion while playing\n", out);
+		failures++;
+	}
+	selection.play = FALSE;
+	mk.scan_code = DELETE;
+	wi_key_timeline (&selection_window, &mk);
+	if (selection.timeline_selected || koors[0].koor[1].koor.x != 1 ||
+	    koors[1].koor[1].koor.x != 11 || koors[2].koor[1].koor.x != 51 ||
+	    koors[2].koor[2].volume != 102 || tracks[2].track[1] != 501 ||
+	    volumes[2].volume[2] != 152 || koors[2].koor[0].koor.x != 20 ||
+	    tracks[2].track[0] != 200 || volumes[2].volume[0] != 60 ||
+	    koors[3].koor[1].koor.x || koors[5].koor[2].volume ||
+	    tracks[4].track[2] || volumes[5].volume[1])
+	{
+		fputs ("FAIL PUF deletion shifts selected signals and clears tail\n", out);
+		failures++;
+	}
+	mk.mox = selection_window.scroll.x + PUF_FIXED_WIDTH + 4;
+	mk.moy = selection_window.scroll.y + 1;
+	wi_click_timeline (&selection_window, &mk);
+	if (!selection.timeline_selected || selection.timeline_sel_first != 0 ||
+	    selection.timeline_sel_last != MAXSIGNALS - 1)
+	{
+		fputs ("FAIL PUF ruler selects all signals\n", out);
+		failures++;
+	}
+	mk.scan_code = ESCAPE;
+	wi_key_timeline (&selection_window, &mk);
+	if (selection.timeline_selected)
+	{
+		fputs ("FAIL PUF Escape clears selection\n", out);
+		failures++;
+	}
+	timeline_delete_selection (&selection_window, TRUE, FALSE);
+	for (i = 1; i <= 5; i++)
+		for (signal = 0; signal < MAXSIGNALS; signal++)
+			if (koors[i].koor[signal].koor.x || koors[i].koor[signal].volume ||
+			    tracks[i].track[signal] || volumes[i].volume[signal])
+			{
+				fputs ("FAIL PUF delete-all clears all signals\n", out);
+				failures++;
+				i = 6; break;
+			}
+	if (koors[0].koor[1].koor.x != 1)
+	{
+		fputs ("FAIL PUF deletion preserves header sample\n", out);
+		failures++;
+	}
+	capture_redraws = FALSE;
+	return failures;
+}
+
+static int test_puf_timeline_setup (FILE *out)
+{
+	STATUS selection = {0};
+	RTMCLASS selection_module = {0};
+	EDIT edit = {0};
+	SETUP settings = {0};
+	WINDOW selection_window = {0};
+	KOOR_ALL koors[6] = {0};
+	TRACK_ALL tracks[6] = {0};
+	VOL_ALL volumes[6] = {0};
+	MKINFO mk = {0};
+	WORD signal, failures = 0;
+	selection.koors_p = koors;
+	selection.tracks_p = tracks;
+	selection.vols_p = volumes;
+	selection.max_events = 5;
+	selection.timeline_zoom = 4;
+	selection_module.status = &selection;
+	selection_module.actual = &edit;
+	selection_module.window = &selection_window;
+	selection_window.module = &selection_module;
+	selection_window.scroll.x = selection_window.scroll.y = 16;
+	selection_window.scroll.w = 320;
+	selection_window.scroll.h = 210;
+	edit.setup = &settings;
+	for (signal = 0; signal < MAXSIGNALS; signal++) settings.anz_an[signal] = TRUE;
+	settings.anz_an[1] = FALSE;
+	settings.anz_x = settings.anz_z = TRUE;
+	settings.breite = 5;
+	settings.hoehe = 24;
+	timeline_apply_setup (&selection_module);
+	if (selection.timeline_zoom != 5 || timeline_lane_height (&selection) != 24 ||
+	    timeline_track_height (&selection) != 104 || timeline_visible_count (&selection) != 8 ||
+	    timeline_track_top (&selection_window, &selection, 1) != -1 ||
+	    timeline_track_top (&selection_window, &selection, 2) !=
+	      selection_window.scroll.y + PUF_HEADER_HEIGHT + 104 ||
+	    timeline_row (&selection_window, selection_window.scroll.y + PUF_HEADER_HEIGHT + 104) != 2 ||
+	    !timeline_lane_visible (&selection, 0) || !timeline_lane_visible (&selection, 2) ||
+	    timeline_lane_visible (&selection, 1) || timeline_lane_visible (&selection, 3) ||
+	    selection_window.doc.h != PUF_HEADER_HEIGHT + 8 * 104)
+	{
+		fputs ("FAIL PUF setup configures visible tracks, text and pixel sizes\n", out);
+		failures++;
+	}
+	koors[2].koor[1].koor.x = 11;
+	koors[3].koor[1].koor.x = 12;
+	koors[2].koor[2].koor.x = 21;
+	koors[3].koor[2].koor.x = 22;
+	timeline_set_selection (&selection, 2, 2, 1, 2);
+	capture_redraws = TRUE;
+	render_redraws = FALSE;
+	timeline_delete_selection (&selection_window, FALSE, FALSE);
+	if (koors[2].koor[1].koor.x != 11 || koors[2].koor[2].koor.x != 22)
+	{
+		fputs ("FAIL PUF deletion skips hidden signals\n", out);
+		failures++;
+	}
+	mk.ascii_code = '+';
+	wi_key_timeline (&selection_window, &mk);
+	if (selection.timeline_zoom != 10 || settings.breite != 10)
+	{
+		fputs ("FAIL PUF keyboard zoom updates setup pixel width\n", out);
+		failures++;
+	}
+	capture_redraws = FALSE;
+	return failures;
+}
+
 int test_puf (FILE *out)
 {
 	union
@@ -87,8 +794,13 @@ int test_puf (FILE *out)
 		MSG_RTM_POSIT posit;
 		MSG_SET_VAR variable;
 	} msg = {0};
+	RTMCLASS manager = {0};
+	ULONG coordinate_levels = 0, volume_levels = 0;
+	SHORT ref;
 	int i, failures = 0;
 
+	failures += test_puf_timeline_selection (out);
+	failures += test_puf_timeline_setup (out);
 	module.status = &state;
 	module.actual = &actual;
 	module.window = &window;
@@ -151,6 +863,128 @@ int test_puf (FILE *out)
 
 	mem_set (&state, 0, (UWORD)sizeof (state));
 	init_events (&module);
+	if (timeline_index (-1, state.max_events) != 0 ||
+	    timeline_index (0, state.max_events) != 0 ||
+	    timeline_index (1, state.max_events) != 1 ||
+	    timeline_index (QUANT, state.max_events) != 1 ||
+	    timeline_index (QUANT + 1, state.max_events) != 2 ||
+	    timeline_index ((state.max_events + 1) * QUANT, state.max_events) != state.max_events ||
+	    state.header != &state.events_p[0] ||
+	    find_event (&module, QUANT) != &state.events_p[1] ||
+	    find_event (&module, state.max_events * QUANT) != &state.events_p[state.max_events])
+	{
+		fputs ("FAIL PUF timeline sample mapping\n", out);
+		failures++;
+	}
+	if (timeline_page (99, 0, 100, 450) != 0 ||
+	    timeline_page (100, 0, 100, 450) != 100 ||
+	    timeline_page (99, 100, 100, 450) != 0 ||
+	    timeline_page (499, 0, 100, 450) != 400 ||
+	    timeline_page (599, 0, 100, 450) != 450 ||
+	    timeline_page (100, 0, 0, 450) != 0)
+	{
+		fputs ("FAIL PUF timeline page following\n", out);
+		failures++;
+	}
+	for (i = -MAXKOOR; i <= MAXKOOR; i++)
+		coordinate_levels |= 1UL << timeline_level (i, 0);
+	for (i = 0; i <= 127; i++)
+		volume_levels |= 1UL << timeline_level (i, 3);
+	if (PUF_LANE_HEIGHT < 18 || coordinate_levels != 0xffffUL ||
+	    volume_levels != 0xffffUL ||
+	    timeline_level (-128, 0) != 0 || timeline_level (127, 0) != 15 ||
+	    timeline_level (255, 3) != 15)
+	{
+		fputs ("FAIL PUF timeline 16-row value scaling\n", out);
+		failures++;
+	}
+	if (!MidiInternalStart ())
+	{
+		fputs ("FAIL starting MIDI kernel for PUF recording test\n", out);
+		failures++;
+	}
+	else
+	{
+		ref = MidiOpen ("PUF recording test");
+		if (ref <= 0)
+		{
+			fputs ("FAIL opening MIDI client for PUF recording test\n", out);
+			failures++;
+		}
+		else
+		{
+			manager.apply = record_probe;
+			state.manmodule = &manager;
+			state.tmp_event.koors = &state.tmp_koors;
+			state.tmp_event.tracks = &state.tmp_tracks;
+			state.tmp_event.volumes = &state.tmp_vols;
+			state.locator[0] = &state.events_p[1];
+			state.posit = QUANT;
+			state.play = TRUE;
+			state.record = TRUE;
+			setup.rec_an[1] = setup.rec_x[1] = setup.rec_y[1] = TRUE;
+			setup.rec_z[1] = setup.rec_vol[1] = setup.ausgabe[1] = TRUE;
+			module.special = ref;
+			modulep[ref] = &module;
+			play_task_puf (0, ref, 0, 0, 0);
+			if (!state.play || !state.timeline_record_valid ||
+			    timeline_value_index (&state) != 1 ||
+			    state.koors_p[timeline_value_index (&state)].koor[1].koor.x != 37 ||
+			    state.koors_p[timeline_value_index (&state)].koor[1].koor.y != -22 ||
+			    state.koors_p[timeline_value_index (&state)].koor[1].koor.z != 11 ||
+			    state.koors_p[timeline_value_index (&state)].koor[1].volume != 93)
+			{
+				fputs ("FAIL PUF timeline live recorded values\n", out);
+				failures++;
+			}
+			state.play = FALSE;
+			if (timeline_value_index (&state) != 2)
+			{
+				fputs ("FAIL PUF timeline stopped position after recording\n", out);
+				failures++;
+			}
+			MidiClose (ref);
+			modulep[ref] = NULL;
+		}
+		MidiInternalStop ();
+		state.record = FALSE;
+		state.manmodule = NULL;
+		state.locator[0] = state.header;
+	}
+	state.timeline_zoom = 4;
+	window.scroll.w = 16;
+	window.scroll.h = 16;
+	window.doc.x = 100000;
+	window.doc.y = 100000;
+	timeline_extent (&window, &state);
+	if (window.doc.w != PUF_FIXED_WIDTH + (state.max_events + 1) * 4 ||
+	    window.doc.x != window.doc.w - window.scroll.w ||
+	    window.doc.y != window.doc.h - window.scroll.h)
+	{
+		fputs ("FAIL PUF timeline extent and scroll bounds\n", out);
+		failures++;
+	}
+	state.timeline_zoom = 1;
+	window.scroll.w = window.doc.w + 100;
+	window.scroll.h = window.doc.h + 100;
+	timeline_extent (&window, &state);
+	if (window.doc.x != 0 || window.doc.y != 0)
+	{
+		fputs ("FAIL PUF timeline zoom-out scroll bounds\n", out);
+		failures++;
+	}
+	state.koors_p[1].koor[0].koor.x = -128;
+	state.koors_p[1].koor[0].koor.y = 127;
+	state.koors_p[1].koor[0].koor.z = -1;
+	state.koors_p[1].koor[0].volume = 127;
+	if (timeline_value (&state.koors_p[1].koor[0], 0) != -128 ||
+	    timeline_value (&state.koors_p[1].koor[0], 1) != 127 ||
+	    timeline_value (&state.koors_p[1].koor[0], 2) != -1 ||
+	    timeline_value (&state.koors_p[1].koor[0], 3) != 127)
+	{
+		fputs ("FAIL PUF timeline coordinate values\n", out);
+		failures++;
+	}
 	for (i = 0; i < 10; i++)
 	{
 		if (state.locator[i] != state.header)
@@ -167,6 +1001,5 @@ int test_puf (FILE *out)
 		fputs ("FAIL PUF buffer ownership during shutdown\n", out);
 		failures++;
 	}
-
 	return failures;
 }

@@ -230,7 +230,7 @@ static OBJECT rs_object[] =
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0008, 0x0000, 0x001C, 0x0002,
   MPUFDELETEALL,       -1,       -1, G_STRING  ,   /* Object 12 MPUFDELETEREST */
-  NONE, NORMAL, (LONG)"  L\224schen ab Position  \001DEL ",
+  NONE, NORMAL, (LONG)"  L\224schen Auswahl/Pos. \001DEL",
   0x0000, 0x0000, 0x001C, 0x0001,
         11,       -1,       -1, G_STRING  ,   /* Object 13 MPUFDELETEALL */
   NONE, NORMAL, (LONG)"  L\224schen Alles        \007DEL ",
@@ -392,25 +392,25 @@ static OBJECT rs_object[] =
   SELECTABLE, SELECTED|CROSSED, (LONG)0x00011101L,
   0x0400, 0x0802, 0x0002, 0x0001,
   PUFANZY ,       -1,       -1, G_STRING  ,   /* Object 27 PUFANZXT */
-  SELECTABLE, NORMAL, (LONG)"~L-R",
+  SELECTABLE, NORMAL, (LONG)"~x",
   0x0402, 0x0802, 0x0004, 0x0001,
         29,       -1,       -1, G_BOX     ,   /* Object 28 PUFANZY */
   SELECTABLE, SELECTED|CROSSED, (LONG)0x00011101L,
   0x0400, 0x0803, 0x0002, 0x0001,
   PUFANZZ ,       -1,       -1, G_STRING  ,   /* Object 29  */
-  SELECTABLE, NORMAL, (LONG)"~O-U",
+  SELECTABLE, NORMAL, (LONG)"~y",
   0x0402, 0x0803, 0x0004, 0x0001,
         31,       -1,       -1, G_BOX     ,   /* Object 30 PUFANZZ */
   SELECTABLE, SELECTED|CROSSED, (LONG)0x00011101L,
   0x0400, 0x0804, 0x0002, 0x0001,
   PUFANZVOL,       -1,       -1, G_STRING  ,   /* Object 31  */
-  SELECTABLE, NORMAL, (LONG)"~V-H",
+  SELECTABLE, NORMAL, (LONG)"~z",
   0x0402, 0x0804, 0x0004, 0x0001,
         33,       -1,       -1, G_BOX     ,   /* Object 32 PUFANZVOL */
   SELECTABLE, SELECTED|CROSSED, (LONG)0x00011101L,
   0x0400, 0x0805, 0x0002, 0x0001,
         23,       -1,       -1, G_STRING  ,   /* Object 33  */
-  SELECTABLE, NORMAL, (LONG)"~Vol",
+  SELECTABLE, NORMAL, (LONG)"~v",
   0x0402, 0x0805, 0x0004, 0x0001,
         35,       -1,       -1, G_BOXTEXT ,   /* Object 34  */
   NONE, DRAW3D, (LONG)&rs_tedinfo[2],

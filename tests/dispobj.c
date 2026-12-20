@@ -651,6 +651,8 @@ int test_dispobj (FILE *out)
 	static WORD xzoff[800], yzoff[800];
 	static DISPOBJ object;
 	static DISPOBJSTATUS state;
+	RECT text_area = {0, 0, 40, 20};
+	DISPOBJP text_object;
 	POS_3D point;
 	POINT_2D projected;
 	int i, failures = 0;
@@ -691,6 +693,41 @@ int test_dispobj (FILE *out)
 	{
 		fputs ("FAIL clipping depth before perspective lookup\n", out);
 		failures++;
+	}
+	text_object = CreateTextDispobj (NULL, TextNormal, TextClear | TextScreen | TextValue,
+	                                 &text_area, 0, "X %4d");
+	if (!text_object)
+	{
+		fputs ("FAIL creating explicit-value text display object\n", out);
+		failures++;
+	}
+	else
+	{
+		if (SetTextDispobjValue (text_object, 0) || !text_object->new)
+		{
+			fputs ("FAIL explicit text object starts dirty at zero\n", out);
+			failures++;
+		}
+		text_object->start (text_object);
+		if (strcmp (text_object->status->text.text[0], "X    0") != 0)
+		{
+			fputs ("FAIL explicit text object formats buffer values\n", out);
+			failures++;
+		}
+		text_object->finished (text_object);
+		if (SetTextDispobjValue (text_object, 0) || text_object->new ||
+		    !SetTextDispobjValue (text_object, -63) || !text_object->new)
+		{
+			fputs ("FAIL explicit text object only dirties changed values\n", out);
+			failures++;
+		}
+		text_object->start (text_object);
+		if (strcmp (text_object->status->text.text[0], "X  -63") != 0)
+		{
+			fputs ("FAIL explicit text object updates negative values\n", out);
+			failures++;
+		}
+		text_object->delete (text_object);
 	}
 	return failures + test_cmo_redraw (out) + test_top_view (out)
 		+ test_update_dispobjs (out);

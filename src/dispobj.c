@@ -123,6 +123,7 @@ LOCAL BOOL	SetText		(DISPOBJP dispobj, WORD type, LONG index, VOID *pointer);
 LOCAL VOID	StartText	(DISPOBJP dispobj);
 LOCAL VOID	StartCMIText	(DISPOBJP dispobj);
 LOCAL VOID	FinishText	(DISPOBJP dispobj);
+LOCAL VOID	DeleteText	(DISPOBJP dispobj);
 LOCAL VOID	DrawText		(DISPOBJP dispobj);
 LOCAL VOID	TextDefaultText (DISPOBJP dispobj);
 
@@ -197,10 +198,16 @@ LOCAL DISPOBJP CreateDispobj (WINDOWP parent, RECT *work)
 	DISPOBJP dispobj;
 	
 	dispobj = new (DISPOBJ);
+	if (!dispobj) return NULL;
 	mem_set (dispobj, 0, (UWORD) sizeof (DISPOBJ));
 	 
 	dispobj->parent	= parent;
 	dispobj->status	= new(DISPOBJSTATUS);
+	if (!dispobj->status)
+	{
+		mem_free (dispobj);
+		return NULL;
+	}
 	dispobj->message	= MessageDispobj;
 	/* dispobj->key	 	= KeyDispobj; */
 	dispobj->reset 	= ResetDispobj;
@@ -909,6 +916,7 @@ GLOBAL DISPOBJP CreateTextDispobj (WINDOWP parent, WORD type, WORD mode, RECT *a
 	dispobj = CreateDispobj (parent, area);
 	if (dispobj)
 	{
+		dispobj->status->text.mode = mode;
 		dispobj->set			= SetText;
 		if (type == TextCMI)
 			dispobj->start		= StartCMIText;
@@ -917,12 +925,33 @@ GLOBAL DISPOBJP CreateTextDispobj (WINDOWP parent, WORD type, WORD mode, RECT *a
 		dispobj->draw			= DrawText;
 		dispobj->finished		= FinishText;
 		dispobj->text_default= TextDefaultText;
-
-		dispobj->set_text (dispobj, 0, text);
+		dispobj->delete = DeleteText;
+		if (!dispobj->set_text (dispobj, 0, text))
+		{
+			DeleteDispobj (dispobj);
+			return NULL;
+		}
 		dispobj->set_var (dispobj, 0, var, FALSE);
 	} /* if */
 	return dispobj;
 } /* CreateTextDispobj */
+
+LOCAL VOID DeleteText (DISPOBJP dispobj)
+{
+	WORD x;
+	for (x = 0; x < MAXPOS; x++)
+		if (dispobj->text[x]) mem_free (dispobj->text[x]);
+	DeleteDispobj (dispobj);
+}
+
+GLOBAL BOOL SetTextDispobjValue (DISPOBJP dispobj, LONG value)
+{
+	if (!dispobj) return FALSE;
+	if (dispobj->var_value[0] == value) return FALSE;
+	dispobj->var_value[0] = value;
+	dispobj->new = TRUE;
+	return TRUE;
+}
 
 LOCAL BOOL	SetText	(DISPOBJP dispobj, WORD type, LONG index, VOID *pointer)
 {
@@ -953,7 +982,7 @@ LOCAL VOID StartText (DISPOBJP dispobj)
 			/* Print VAR into Text */
 			if (dispobj->text[x])
 			{
-				if (dispobj->var[x] > 0)
+				if (dispobj->var[x] > 0 || (x == 0 && (status->mode & TextValue)))
 					sprintf (status->text[x], dispobj->text[x], dispobj->var_value[x]);
 				else
 					strcpy (status->text[x], dispobj->text[x]);
@@ -992,11 +1021,22 @@ LOCAL VOID DrawText (DISPOBJP dispobj)
 	
 	if (dispobj->new)
 	{
-		/* clr_area (&dispobj->work); */
+		RECT clear = dispobj->work;
+		if (status->mode & TextScreen)
+		{
+			p.x = clear.x;
+			p.y = clear.y;
+		}
+		else
+		{
+			p.x = dispobj->parent->work.x + clear.x;
+			p.y = dispobj->parent->work.y + clear.y;
+			clear.x = p.x;
+			clear.y = p.y;
+		}
+		if (status->mode & TextClear) clr_area (&clear);
 		dispobj->text_default (dispobj);
-	
-		p.x = dispobj->parent->work.x + dispobj->work.x;
-		p.y = dispobj->parent->work.y + dispobj->work.y;
+		if (status->mode & TextInset) { p.x++; p.y += 2; }
 	
 		/* Concatenate all valid strings */
 		sprintf (s, "");
@@ -1062,7 +1102,7 @@ GLOBAL VOID TextCellSize (WORD *cell_w, WORD *cell_h)
 
 LOCAL VOID TextDefaultText (DISPOBJP dispobj)
 {
-	SetVdiTextState (TextFontHeight ());
+	SetVdiTextState ((dispobj->status->text.mode & TextSmall) ? 6 : TextFontHeight ());
 } /* TextDefaultText */
 
 /****** Bar ************************************************************/
@@ -1426,7 +1466,7 @@ GLOBAL DISPOBJP CreateSpaceDispobj (WINDOWP parent, WORD type, WORD mode, RECT *
 	RECT			work = {0,0,0,0};
 		
 	dispobj = CreateDispobj (parent, &work);
-		
+	if (!dispobj) return NULL;
 	status = &dispobj->status->space;
 	if (dispobj)
 	{
@@ -1465,6 +1505,12 @@ GLOBAL DISPOBJP CreateSpaceDispobj (WINDOWP parent, WORD type, WORD mode, RECT *
 			status->ypersp = mem_alloc (sizeof (WORD)*MAXDOKOOR*4);
 			status->xzoff  = mem_alloc (sizeof (WORD)*MAXDOKOOR*4);
 			status->yzoff  = mem_alloc (sizeof (WORD)*MAXDOKOOR*4);
+			if (!status->xwin || !status->ywin || !status->xpersp ||
+			    !status->ypersp || !status->xzoff || !status->yzoff)
+			{
+				DeleteSpace (dispobj);
+				return NULL;
+			}
 		} 
 			
 		/* Lookup update verhindern */
@@ -1492,6 +1538,7 @@ GLOBAL DISPOBJP CreateCMOSpaceDispobj (WINDOWP parent, WORD type, WORD mode, REC
 	
 	/* Objekt auf Groesse 0 initialisieren */
 	dispobj = CreateSpaceDispobj(parent, type, mode, &work);
+	if (!dispobj) return NULL;
 
 	status = &dispobj->status->space;
 	dispobj->start = StartCMOSpace;

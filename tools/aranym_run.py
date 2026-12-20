@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run Realtimer in MacAranym (ARAnyM for macOS).
+"""Run Realtimer in Aranym (ARAnyM for macOS).
 
 ARAnyM boots EmuTOS from a small FAT16 IDE image, build/aranym/drive_c.img,
 which this script creates and fills with the program, its resources and
@@ -68,11 +68,11 @@ MAC_JUNK = [".fseventsd", ".Spotlight-V100", ".Trashes", ".TemporaryItems"]
 def find_app():
     """The JIT build on Intel Macs, the universal interpreter on Apple Silicon
     (the JIT app is x86_64-only)."""
-    names = ["MacAranym JIT.app", "MacAranym.app"]
+    names = ["Aranym JIT.app", "Aranym.app"]
     if platform.machine() == "arm64":
         names.reverse()
     for name in names:
-        for path in sorted(glob.glob("/Applications/MacAranym*/" + name)) + \
+        for path in sorted(glob.glob("/Applications/Aranym*/" + name)) + \
                 ["/Applications/" + name]:
             if "_orig" not in path and os.path.isdir(path):
                 return path
@@ -94,10 +94,10 @@ def image_in_use():
     return bool(r.stdout.strip())
 
 
-def attach(mount):
+def attach(mount, image=IMAGE):
     args = ["hdiutil", "attach", "-imagekey", "diskimage-class=CRawDiskImage", "-plist"]
     args += ["-nobrowse", "-noverify", "-mountrandom", "/tmp"] if mount else ["-nomount"]
-    info = plistlib.loads(run(args + [IMAGE]).encode())
+    info = plistlib.loads(run(args + [image]).encode())
     ents = info["system-entities"]
     dev = min((e["dev-entry"] for e in ents), key=len)
     points = [e["mount-point"] for e in ents if "mount-point" in e]
@@ -290,7 +290,7 @@ JITFPU = Yes
 
 [VIDEO]
 FullScreen = No
-BootColorDepth = 1
+BootColorDepth = -1
 VidelMonitor = 0
 WindowPos = {window_pos}
 VidelRefresh = {refresh}
@@ -339,7 +339,7 @@ def main():
     ap.add_argument("--sync-only", action="store_true", help="update the image, do not run")
     ap.add_argument("--emutos", default=DEFAULT_EMUTOS, help="EmuTOS image for ARAnyM")
     ap.add_argument("--fast-ram", type=int, default=64, help="FastRAM in MB (default: 64)")
-    ap.add_argument("--app", help="MacAranym .app bundle (default: found in /Applications)")
+    ap.add_argument("--app", help="Aranym .app bundle (default: found in /Applications)")
     ap.add_argument("--screen", default="auto",
                     help="auto (fill the host screen, default), WIDTHxHEIGHT, "
                          "or vga (EmuTOS 640x480 mono, no fVDI)")
@@ -370,7 +370,7 @@ def main():
     app = a.app or find_app()
     if not a.sync_only:
         if not app or not os.path.isdir(app):
-            sys.exit("MacAranym not found in /Applications; pass --app")
+            sys.exit("Aranym not found in /Applications; pass --app")
         if not os.path.isfile(a.emutos):
             sys.exit(f"EmuTOS for ARAnyM not found: {a.emutos}\n"
                      "Get emutos-aranym-*.zip from https://emutos.sourceforge.io/ "

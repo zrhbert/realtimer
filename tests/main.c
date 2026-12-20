@@ -3,6 +3,7 @@
 int test_global (FILE *out);
 int test_var (FILE *out);
 int test_puf (FILE *out);
+int test_puf_timeline_render (FILE *out);
 int test_tra (FILE *out);
 int test_a3d (FILE *out);
 int test_cmi (FILE *out);
@@ -30,6 +31,8 @@ int main (void)
 	failures += test_objects (out);
 	failures += test_cmo (out);
 	failures += test_dispobj (out);
+	/* test_dispobj initializes the shared 3D forms. */
+	failures += test_puf_timeline_render (out);
 	failures += test_menu (out);
 	failures += test_help (out);
 	failures += test_midikern (out);
