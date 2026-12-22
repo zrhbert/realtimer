@@ -1,8 +1,6 @@
 /* GEM Resource C Source */
 
-#include <portab.h>
-#include <aes.h>
-#include "EC4_MOD.H"
+#include "ec4_mod.h"
 
 #if !defined(WHITEBAK)
 #define WHITEBAK    0x0040

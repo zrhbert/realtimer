@@ -28,6 +28,7 @@
 #include "a3d.h"
 #include "cmi.h"
 #include "cmo.h"
+#include "ed4.h"
 #include "ec4.h"
 #include "eff.h"
 #include "gen.h"
@@ -148,14 +149,13 @@ GLOBAL BOOLEAN init_modules (VOID)
 
     if(&init_cmi) ok &= init_cmi ();		/* Initialisiere cmi */
     if(&init_cmo) ok &= init_cmo ();		/* Initialisiere cmo */
+    if(&init_ed4) ok &= init_ed4 ();		/* Initialisiere ED4 */
     if(&init_gen) ok &= init_gen ();		/* Initialisiere gen */
     if(&init_gmi) ok &= init_gmi ();		/* Initialisiere gen */
 
     if(&init_koo) ok &= init_koo ();		/* Initialisiere koo */
 
-#if false
 	if(init_mae) ok &= init_mae ();		/* Initialisiere mae */
-#endif
 
     if(&init_mtr) ok &= init_mtr ();		/* Initialisiere mtr */
 

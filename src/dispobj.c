@@ -1562,6 +1562,7 @@ GLOBAL DISPOBJP CreateED4SpaceDispobj (WINDOWP parent, WORD type, WORD mode, REC
 	
 	/* Objekt auf Groesse 0 initialisieren */
 	dispobj = CreateSpaceDispobj(parent, type, mode, &work);
+	if (!dispobj) return NULL;
 
 	dispobj->draw = DrawED4Space;
 	dispobj->set_type (dispobj, DOTypeSpaceMode, MONO);

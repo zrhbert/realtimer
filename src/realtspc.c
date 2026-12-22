@@ -530,6 +530,7 @@ GLOBAL VOID set_daktstat	(WORD percent)
 	STRING		s;
 	
 	window = search_window (CLASS_DIALOG, SRCH_ANY, 100+AKTSTAT);
+	if (!window || !window->special) return;
 
 	status = (AKTSTATUS*) window->special;
 	start_time			= status->start_time;

@@ -54,6 +54,12 @@
 #define ED4CANCEL 29  /* BUTTON in Baum ED4_SETUP */
 #define ED4HELP  30  /* BUTTON in Baum ED4_SETUP */
 #define ED4OK    31  /* BUTTON in Baum ED4_SETUP */
+#define ED4INPUT 32  /* BOX in Baum ED4_SETUP */
+#define ED4INPUTTITLE 33 /* TEXT in Baum ED4_SETUP */
+#define ED4INPUTMAE 34 /* BOX in Baum ED4_SETUP */
+#define ED4INPUTMAET 35 /* STRING in Baum ED4_SETUP */
+#define ED4INPUTMAA 36 /* BOX in Baum ED4_SETUP */
+#define ED4INPUTMAAT 37 /* STRING in Baum ED4_SETUP */
 
 #define ED4_TEXT 4   /* Formular/Dialog */
 #define FED4N    1   /* STRING in Baum ED4_TEXT */

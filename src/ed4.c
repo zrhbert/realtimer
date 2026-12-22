@@ -26,6 +26,7 @@
 #include "windows.h"
 #include "xrsrc.h"
 #include "time.h"
+#include <errno.h>
 
 #include "realtim5.h"
 #include "ed4_mod.h"
@@ -45,6 +46,7 @@
 
 #include "export.h"
 #include "ed4.h"
+#include "ed4_props.h"
 
 #if XRSC_CREATE
 #include "ed4_mod.rsh"
@@ -69,6 +71,8 @@
 #define MAXSETUPS 100L					/* Anzahl der ED4-Setups */
 
 #define DIRECT_CONTROL 1					/* Steuerung direkt statt Åber VAR an/aus */
+
+enum { ED4_INPUT_MAE, ED4_INPUT_MAA };
 
 enum koor_states 
 {USED, NEW, FREE};		/* Zustand der Koordinaten in den zwei Gruppen */
@@ -103,6 +107,8 @@ typedef struct status
     BOOLEAN	zeitl;				/* Zeitlupe */
     BOOLEAN	pause;				/* Pause: Sequencer anhalten */
     BOOLEAN	reset_flag;	/* Parameter wurden zurueckgesetzt */
+    BOOLEAN	precalc_pending;
+    BOOLEAN	property_open;
     WINDOWP		refwindow;
     RTMCLASSP	refmodule;
     SO_P			cue_list;		/* Kopf fÅr Liste der Sound-Events */
@@ -147,7 +153,8 @@ typedef struct setup
     BOOLEAN	innenraum;					/* Nur Innenraum anzeigen */
     BOOLEAN	pfeile;						/* Nur Innenraum anzeigen */
     WORD		raumform;					/* Raumform fÅr dieses Fenster */
-    RTMCLASSP	refmodule;				/* Das Bezugsmodul */
+    WORD		input_source;
+    WORD		reserved;					/* Keeps the existing setup record size */
 } SETUP;	/* EnthÑlt alle Parameter einer kompletten ED4-Einstellung */
 
 /****** VARIABLES ************************************************************/
@@ -161,6 +168,12 @@ PRIVATE OBJECT *ed4_desk;
 PRIVATE OBJECT *ed4_text;
 PRIVATE OBJECT *ed4_info;
 PRIVATE OBJECT *ed4_raum;
+PRIVATE WINDOWP property_window;
+PRIVATE RTMCLASSP property_module;
+PRIVATE SO_P property_event;
+PRIVATE SOUNDOBJ property_original;
+PRIVATE VOID (*property_close_previous) (WINDOWP);
+PRIVATE BOOLEAN property_fixed;
 
 PRIVATE RTMCLASSP	modulep[MAXMSAPPLS];			/* Zeiger auf Modul-Strukturen */
 PRIVATE WORD		refNums[2];				/* Index 1..max_instances, siehe init_midishare */						/* Referenznummern */
@@ -219,6 +232,18 @@ PRIVATE VOID ComputeSOTimes (SO_P event);
 PRIVATE SO_P CreateStandardEvent (RTMCLASSP module);
 
 PRIVATE VOID init_standard (RTMCLASSP module);
+PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename);
+PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename);
+PRIVATE VOID cue_filename (STR128 filename);
+PRIVATE BOOLEAN load_ed4 (RTMCLASSP module, STR128 filename, BOOLEAN fileselect);
+PRIVATE BOOLEAN save_ed4 (RTMCLASSP module, STR128 filename, BOOLEAN fileselect);
+PRIVATE VOID property_set (OBJECT *tree, SO_P event);
+PRIVATE VOID property_get (OBJECT *tree, SO_P event);
+PRIVATE VOID property_open (WINDOWP refwindow);
+PRIVATE VOID property_click (WINDOWP window, MKINFO *mk);
+PRIVATE VOID property_close (WINDOWP window);
+PRIVATE VOID property_apply (VOID);
+PRIVATE VOID property_select (SO_P event);
 /*** Sound-Objekt Handling ***********************************************************/
 
 PRIVATE SO_P PrevSO (SO_P event)
@@ -267,7 +292,7 @@ PRIVATE SO_P RemoveSO (SO_P event)
 {
     SO_P	next,	prev;
     
-    if (event)
+    if (event && event->prev && event->next)
     {
         prev = event->prev;
         next = event->next;
@@ -339,6 +364,100 @@ PRIVATE LONG CountSO (SO_P header)
     return num;
 } /* CountSO */
 
+PRIVATE VOID cue_filename (STR128 filename)
+{
+    strcpy (filename, setup_path);
+    strcat (filename, "ED4.CUE");
+}
+
+PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename)
+{
+    FILE *file;
+    STR128 header;
+    LONG count, size, i;
+    SOUNDOBJ data, temporary = {0};
+    SO_P event, list, next;
+    STAT_P status = module->status;
+    if (!status || !status->cue_list) return TRUE;
+    list = status->cue_list;
+    file = fopen (filename, "rb");
+    if (!file) return errno == ENOENT ? TRUE : (hndl_alert_obj (module, ERR_MFOPEN), FALSE);
+    if (!fgets (header, sizeof (header), file) || strcmp (header, "ED4 CUE V1\n") ||
+        fread (&count, sizeof (count), 1, file) != 1 ||
+        fread (&size, sizeof (size), 1, file) != 1 || count < 0 || count > 10000 ||
+        size != sizeof (SOUNDOBJ))
+        goto invalid;
+    temporary.next = temporary.prev = &temporary;
+    for (i = 0; i < count; i++)
+    {
+        if (fread (&data, sizeof (data), 1, file) != 1) goto invalid;
+        data.next = data.prev = NULL;
+        data.active = FALSE;
+        event = CreateCopySO (&data);
+        if (!event) goto invalid;
+        InsertSOByOwnTime (event, &temporary);
+    }
+    fclose (file);
+    while (list->next != list) DestroySO (list->next);
+    while (temporary.next != &temporary)
+    {
+        next = RemoveSO (temporary.next);
+        InsertSO (list->prev, next);
+    }
+    return TRUE;
+invalid:
+    while (temporary.next && temporary.next != &temporary) DestroySO (temporary.next);
+    fclose (file);
+    hndl_alert_obj (module, ERR_FILEFORMAT);
+    return FALSE;
+}
+
+PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
+{
+    FILE *file;
+    LONG count, size = sizeof (SOUNDOBJ);
+    SOUNDOBJ data;
+    SO_P event, list;
+    STAT_P status = module->status;
+    if (!status || !status->cue_list) return TRUE;
+    list = status->cue_list;
+    count = CountSO (list) - 1;
+    file = fopen (filename, "wb");
+    if (!file) { hndl_alert_obj (module, ERR_MFOPEN); return FALSE; }
+    if (fputs ("ED4 CUE V1\n", file) == EOF ||
+        fwrite (&count, sizeof (count), 1, file) != 1 ||
+        fwrite (&size, sizeof (size), 1, file) != 1) goto failure;
+    for (event = list->next; event != list; event = event->next)
+    {
+        data = *event;
+        data.next = data.prev = NULL;
+        data.active = FALSE;
+        if (fwrite (&data, sizeof (data), 1, file) != 1) goto failure;
+    }
+    if (fclose (file) != 0) { hndl_alert_obj (module, ERR_MFWRITE); return FALSE; }
+    return TRUE;
+failure:
+    fclose (file);
+    hndl_alert_obj (module, ERR_MFWRITE);
+    return FALSE;
+}
+
+PRIVATE BOOLEAN load_ed4 (RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
+{
+    STR128 cues;
+    BOOLEAN ok = load_obj (module, filename, fileselect);
+    if (ok) { cue_filename (cues); ok = load_cues (module, cues); }
+    return ok;
+}
+
+PRIVATE BOOLEAN save_ed4 (RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
+{
+    STR128 cues;
+    BOOLEAN ok = save_obj (module, filename, fileselect);
+    if (ok) { cue_filename (cues); ok = save_cues (module, cues); }
+    return ok;
+}
+
 /****** By-Time Funktionen ********/
 
 PRIVATE SO_P FindSOByTime (LONG location, SO_P header)
@@ -404,7 +523,7 @@ PRIVATE VOID ComputeSOTimes (SO_P event)
     
     LONG duration;
     
-    duration = 2*MAXKOOR / abs(event->speed.z) * QUANT;
+    duration = 2L * MAXKOOR / (event->speed.z ? abs(event->speed.z) : 1) * QUANT;
     event->entry_time = event->cue_time - duration/2;
     event->exit_time	= event->cue_time + duration/2;
     
@@ -443,7 +562,7 @@ PRIVATE SO_P CreateStandardEvent (RTMCLASSP module)
         /* Semaphore setzen */
         status->editing = TRUE;
         InsertSOByOwnTime (event, status->cue_list);
-        status->input_ch = status->input_ch++%MAXINPUTS;
+        status->input_ch = (status->input_ch + 1) % MAXINPUTS;
         /* Semaphore freigeben */
         status->editing = FALSE;
         
@@ -454,7 +573,7 @@ PRIVATE SO_P CreateStandardEvent (RTMCLASSP module)
 
 /*** Midi-Event-Verwaltung **************************************************************/
 
-PUBLIC VOID CDECL receive_evts_ed4 (int refNum)
+PUBLIC VOID CDECL receive_evts_ed4 (SHORT refNum)
 {
     MidiEvPtr	event;
     LONG 			n;
@@ -465,12 +584,10 @@ PUBLIC VOID CDECL receive_evts_ed4 (int refNum)
     WINDOWP		window = module->window;
     
     r = refNum;
-    for (n = MidiCountEvs(r); n > 0; --n) 	/* Alle empfangenen Events abarbeiten */
+    while ((event = MidiGetEv (r)) != NULL)
     {
-        event = MidiGetEv (r);				/*  Information holen */
         switch (EvType(event))
         {
-#if false
             case typeRTMPosit:
                 if (status->sync)
                 {
@@ -487,7 +604,7 @@ PUBLIC VOID CDECL receive_evts_ed4 (int refNum)
                 {
                     status->posit 		= get_posit((MidiSTPtr)event);
                     status->play = TRUE;
-                    myTask = MidiTask(play_task_ed4, MidiGetTime(), refNum, 0, 0, 0);
+                    myTask = MidiTask(play_task_ed4, MidiGetTime() + QUANT, refNum, 0, 0, 0);
                     window->milli = 1;
                     status->new	  = TRUE;
                     status->midi_new  = TRUE;
@@ -526,7 +643,6 @@ PUBLIC VOID CDECL receive_evts_ed4 (int refNum)
                 status->midi_new  = TRUE;
                 window->milli = 1;
                 break;
-#endif
         } /* switch */
         MidiFreeEv (event);
     } /* for */
@@ -583,7 +699,7 @@ PUBLIC VOID CDECL play_task_ed4 (LONG date, SHORT refNum, LONG a1, LONG a2, LONG
         if (status->play)
         {
             /* Vor dem nÑchsten apply die Daten berechnen */
-            myTask = MidiDTask(delayed_task_ed4, MidiGetTime() + QUANT/2, refNum, (LONG)ED4DTaskPrecalc, 0, 0);
+            status->precalc_pending = TRUE;
             myTask = MidiTask(play_task_ed4, MidiGetTime() + QUANT, refNum, 0, 0, 0);
         } /* if play */
         
@@ -613,7 +729,7 @@ PUBLIC VOID CDECL play_task_ed4 (LONG date, SHORT refNum, LONG a1, LONG a2, LONG
         mem_set (track, -1, (UWORD) sizeof(TRACK_ALL));
         mem_set (vol,   0, (UWORD) sizeof(VOL_ALL));
         
-        if (!status->editing)
+        if (!status->editing && !status->property_open)
         {
             module->apply (module, tmp);
             
@@ -637,6 +753,7 @@ PUBLIC VOID CDECL play_task_ed4 (LONG date, SHORT refNum, LONG a1, LONG a2, LONG
             *old->tracks = *tmp->tracks;
             *old->volumes = *tmp->volumes;
         } /* if not editing */
+        else ret = TRUE;
     } /* if */
     
     if (!ret)
@@ -671,10 +788,15 @@ PRIVATE VOID InstallFilter (SHORT refNum)
     register int i;
     
     for (i = 0; i<256; i++)
-    { 										
-        AcceptBit(filter->evType,i);		/* accepte tous les types d'ÇvÇnements	*/
+    {
         AcceptBit(filter->port,i);		/* en provenance de tous les ports		*/
     } /* for */
+    AcceptBit(filter->evType, typeRTMPosit);
+    AcceptBit(filter->evType, typeRTMCont);
+    AcceptBit(filter->evType, typeRTMStop);
+    AcceptBit(filter->evType, typeRTMCycleSet);
+    AcceptBit(filter->evType, typeRTMCycleOnOff);
+    AcceptBit(filter->evType, typeRTMRecordOnOff);
     
     for (i = 0; i<16; i++)
         AcceptBit(filter->channel,i);	/* et sur tous les canaux Midi		*/
@@ -722,6 +844,7 @@ PRIVATE BOOLEAN midi_out_ed4 (RTMCLASSP module, PUF_INF *akt, PUF_INF *alt, BOOL
     
     for (signal = 1; signal < MAXSIGNALS; signal ++)
     {
+        xneu = yneu = zneu = vneu = force;
         track = akt->tracks->track[signal];
         if(track >= 0 && track < 2*MAXINPUTS)
         {
@@ -796,15 +919,15 @@ PRIVATE BOOLEAN	send_event (RTMCLASSP module, INT miditrack, INT vel)
         if (miditrack < 128 )
         {
             /* Ausgabe auf das erste CMI-System */
-            channel	= 15 /*var_get_value (var_module, VAR_CMI_CHANNEL1)*/;
-            port		= 0 /* var_get_value (var_module, VAR_CMI_PORT1) */;
+            channel	= var_get_value (var_module, VAR_CMI_CHANNEL1);
+            port		= var_get_value (var_module, VAR_CMI_PORT1);
             miditrack	-= 0;
         } /* if */
         else
         {
             /* Ausgabe auf das zweite CMI-System */
-            channel	= 14 /*var_get_value (var_module, VAR_CMI_CHANNEL2)*/;
-            port		= 0 /* var_get_value (var_module, VAR_CMI_PORT2) */;
+            channel	= var_get_value (var_module, VAR_CMI_CHANNEL2);
+            port		= var_get_value (var_module, VAR_CMI_PORT2);
             /* Spur zurÅckrechnen (33..64->1..32) */
             miditrack	-= 128;
         } /* else */
@@ -858,15 +981,15 @@ PRIVATE BOOLEAN send_stop (RTMCLASSP module)
         e = MidiNewEv (typeStop);
         if (e)
         {
-            MidiSendIm (refNum, e);
             Port (e) = var_get_value (var_module, VAR_CMI_PORT1);
+            MidiSendIm (refNum, e);
             ret &= TRUE;
         } /* if */
         e = MidiNewEv (typeStop);
         if (e)
         {
-            MidiSendIm (refNum, e);
             Port (e) = var_get_value (var_module, VAR_CMI_PORT2);
+            MidiSendIm (refNum, e);
             ret &= TRUE;
         } /* if */
         /* if (!ret)	hndl_alert_obj (module, ERR_MIDISHAREFULL); */
@@ -892,6 +1015,9 @@ PUBLIC PUF_INF *apply	(RTMCLASSP module, PUF_INF *event)
     if (man>0)					/* MAN-Modul vorhanden ? */
         if (man->apply >0)	/* MAN apply-Funktion da? */
             event = man->apply(man, event);	/* Werte werden verÑndert */
+    track = event->tracks->track;
+    koor = event->koors->koor;
+    vol = event->volumes->volume;
     
     /* Position des durchlaufenden Cursors:
      immer genau so viele Punkte weitergehen wie Speed vorgibt */
@@ -926,6 +1052,19 @@ PUBLIC PUF_INF *apply	(RTMCLASSP module, PUF_INF *event)
                 object->active = TRUE;
                 status->new = TRUE;
                 status->midi_new  = TRUE;
+                if (object->ev_vel > 0 && module->special > 0)
+                {
+                    MidiEvPtr note = MidiNewEv (typeNote);
+                    if (note)
+                    {
+                        Port (note) = object->ev_port;
+                        Chan (note) = object->ev_ch;
+                        Pitch (note) = object->ev_key;
+                        Vel (note) = object->ev_vel;
+                        Dur (note) = QUANT;
+                        MidiSendIm ((SHORT)module->special, note);
+                    }
+                }
             } /* if not active */
             
             /* Objekt-Position berechnen */
@@ -1034,7 +1173,9 @@ PUBLIC VOID		precalc	(RTMCLASSP module)
 {
     /* Vorausberechnung */
     STAT_P	status	= module->status;
+    SET_P setup = module->actual->setup;
     RTMCLASSP man = status->manmodule;
+    WORD source = setup->input_source == ED4_INPUT_MAA ? VAR_MAAX : VAR_MAEX;
     
     /* Vorausberechnung */
     if (man>0)					/* MAN-Modul vorhanden ? */
@@ -1042,9 +1183,9 @@ PUBLIC VOID		precalc	(RTMCLASSP module)
             (man->precalc)(man);
     
 #if DIRECT_CONTROL
-    status->pos_x 		= var_get_value(var_module, VAR_MAEX)*MAXKOOR/MAXPERCENT;
-    status->pos_y 		= -var_get_value(var_module, VAR_MAEZ)*MAXKOOR/MAXPERCENT;
-    status->speed.z	= var_get_value(var_module, VAR_MAEY)/3;
+    status->pos_x 		= var_get_value(var_module, source)*MAXKOOR/MAXPERCENT;
+    status->pos_y 		= -var_get_value(var_module, source + 2)*MAXKOOR/MAXPERCENT;
+    status->speed.z	= var_get_value(var_module, source + 1)/3;
     status->volume 	= 127;
 #else
     status->pos_x 		= var_get_value(var_module, VAR_VAR0+0)*MAXKOOR/MAXPERCENT;
@@ -1070,15 +1211,16 @@ PRIVATE VOID    get_dbox	(RTMCLASSP module)
     STRING 	s;
     
     get_ptext (ed4_setup, ED4GRAFIKX, s);
-    sscanf (s, "%d", &ed->rot_x);
+    sscanf (s, "%hd", &ed->rot_x);
     get_ptext (ed4_setup, ED4GRAFIKY, s);
-    sscanf (s, "%d", &ed->rot_y);
+    sscanf (s, "%hd", &ed->rot_y);
     get_ptext (ed4_setup, ED4GRAFIKZ, s);
-    sscanf (s, "%d", &ed->rot_z);
+    sscanf (s, "%hd", &ed->rot_z);
     get_ptext (ed4_setup, ED4GRAFIKPERSP, s);
-    sscanf (s, "%d", &ed->persp);
+    sscanf (s, "%hd", &ed->persp);
     
     ed->innenraum = get_checkbox (ed4_setup, ED4INNENRAUM);
+    ed->input_source = get_checkbox (ed4_setup, ED4INPUTMAA) ? ED4_INPUT_MAA : ED4_INPUT_MAE;
     
 } /* get_dbox */
 
@@ -1099,6 +1241,8 @@ PRIVATE VOID    set_dbox	(RTMCLASSP module)
     
     set_checkbox (ed4_setup, ED4INNENRAUM, ed->innenraum);
     set_checkbox (ed4_setup, ED4AUSSENWELT, !(ed->innenraum));
+    set_checkbox (ed4_setup, ED4INPUTMAE, ed->input_source != ED4_INPUT_MAA);
+    set_checkbox (ed4_setup, ED4INPUTMAA, ed->input_source == ED4_INPUT_MAA);
     
     copy_icon (&ed4_setup[ED4RAUMFORM], &ed4_raum[ed->raumform+1]);  /* Holen der Iconstruktur aus MTR_EBENEN Popup */
     if (edited->modified)
@@ -1126,7 +1270,7 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
     WORD		refNum = (WORD)module->special;
     RTMCLASSP	 man = module->status->manmodule;
     
-    switch(type)
+    switch((UWORD)type)
     {
         case RTM_POSIT:
             if (status->sync)
@@ -1188,18 +1332,18 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
             status->midi_new  = TRUE;
             break;
         case GET_FIRST_EVENT:
-            ((ED4_MSG *)msg)->out1 = FindSOByTime (0L, status->cue_list);
+            ((ED4_MSG *)msg)->out1 = status->cue_list;
             break;
         case GET_NEXT_EVENT:
-            ((ED4_MSG *)msg)->out1 = NextSOByTime((*in1)->cue_time, status->cue_list);
+            ((ED4_MSG *)msg)->out1 = *in1 ? NextSOByTime((*in1)->cue_time, status->cue_list) : status->cue_list;
             break;
         case GET_PREV_EVENT:
-            ((ED4_MSG *)msg)->out1 = PrevSOByTime((*in1)->cue_time, status->cue_list);
+            ((ED4_MSG *)msg)->out1 = *in1 ? PrevSOByTime((*in1)->cue_time, status->cue_list) : status->cue_list;
             break;
         case MODIFY_EVENT:
             /* Ersetze alten Event durch neuen */
-            tmp = FindSOByTime ((*in1)->cue_time, status->cue_list);
-            if (tmp != status->cue_list)
+            tmp = *in1 ? FindSOByTime ((*in1)->cue_time, status->cue_list) : status->cue_list;
+            if (tmp != status->cue_list && tmp->cue_time == (*in1)->cue_time)
             {
                 RemoveSO (tmp);
                 CopySO (tmp, *in1);
@@ -1208,13 +1352,15 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
             }
             break;
         case INSERT_EVENT:
-            tmp = CreateCopySO (*in1);
-            ComputeSOTimes (tmp);
-            InsertSOByOwnTime(tmp, status->cue_list);
+            if (*in1)
+            {
+                tmp = CreateCopySO (*in1);
+                if (tmp) { ComputeSOTimes (tmp); InsertSOByOwnTime(tmp, status->cue_list); }
+            }
             break;
         case DELETE_EVENT:
-            tmp = FindSOByTime ((*in1)->cue_time, status->cue_list);
-            if (tmp != status->cue_list)
+            tmp = *in1 ? FindSOByTime ((*in1)->cue_time, status->cue_list) : status->cue_list;
+            if (tmp != status->cue_list && tmp->cue_time == (*in1)->cue_time)
             {
                 DestroySO(tmp);
             }
@@ -1304,6 +1450,18 @@ LOCAL VOID click_setup (WINDOWP window, MKINFO *mk)
             } /* if */
             switch (window->exit_obj)
             {
+                case ED4INPUTMAE:
+                case ED4INPUTMAET:
+                case ED4INPUTMAA:
+                case ED4INPUTMAAT:
+                    ed->input_source = (window->exit_obj == ED4INPUTMAA || window->exit_obj == ED4INPUTMAAT) ?
+                                       ED4_INPUT_MAA : ED4_INPUT_MAE;
+                    set_checkbox (ed4_setup, ED4INPUTMAE, ed->input_source == ED4_INPUT_MAE);
+                    set_checkbox (ed4_setup, ED4INPUTMAA, ed->input_source == ED4_INPUT_MAA);
+                    undo_state (window->object, ED4INPUTMAET, SELECTED);
+                    undo_state (window->object, ED4INPUTMAAT, SELECTED);
+                    draw_object (window, ED4INPUT);
+                    break;
 #if false
                 case ED4LINIEALL:
                     for (signal = 0; signal<MAXSIGNALS; signal++)
@@ -1356,7 +1514,7 @@ PRIVATE VOID dsetup (WINDOWP refwindow)
     WINDOWP		window;
     WORD			ret;
     
-    window = search_window (CLASS_DIALOG, SRCH_CLOSED, ED4_SETUP);
+    window = search_window_object (CLASS_DIALOG, SRCH_ANY, ed4_setup);
     
     if (window == NULL)
     {
@@ -1376,47 +1534,21 @@ PRIVATE VOID dsetup (WINDOWP refwindow)
             module->set_edit (module);
             module->set_dbox (module);
             undo_state (window->object, ED4HELP, DISABLED);
+            if (!open_window (window)) hndl_alert (ERR_NOOPEN);
         } /* if */
-        else
-            window->opened = 1;
-        
-        if (! open_window (window)) hndl_alert (ERR_NOOPEN);
+        else top_window (window);
         
     } /* if */
 } /* dsetup */
 
 PRIVATE RTMCLASSP define_setup (WINDOWP window, RTMCLASSP refmodule)
 {
-    RTMCLASSP module;
-    
-    if (window != NULL)
-    {
-        window->click    = click_setup;
-        window->key      = wi_key_obj;
-        window->showinfo = info_mod;
-        window->showhelp = showhelp_obj;
-        module = create_module(module_name, instance_count);
-        /* Informationen kopieren */
-        mem_move (module, refmodule, (UWORD)sizeof (RTMCLASS));
-        module->object_type	= MODULE_OTHER;
-        module->load		= refmodule->load;
-        module->save		= refmodule->save;
-        module->import		= refmodule->import;
-        module->export		= refmodule->export;
-        module->apply		= 0;
-        module->reset		= 0;
-        module->precalc	= 0;
-        module->send_messages	= send_messages_setup;
-        module->get_edit	= get_edit_setup;
-        module->set_setnr	= set_setnr_setup;
-        module->window		= window;
-        window->module		= (VOID*) module;
-        
-        module->status->refmodule = refmodule;
-        sprintf(module->object_name, "%s", refmodule->object_name);
-        sprintf(window->name, " %s Setups ", refmodule->object_name);
-    } /* if */
-    return module;
+    window->click = click_setup;
+    window->key = wi_key_obj;
+    window->showinfo = info_mod;
+    window->showhelp = showhelp_obj;
+    window->module = (VOID *)refmodule;
+    return refmodule;
 } /* define_setup */
 
 PUBLIC VOID    get_edit_setup	(RTMCLASSP module)
@@ -1437,6 +1569,231 @@ PUBLIC BOOLEAN	set_setnr_setup	(RTMCLASSP module, LONG setupnr)
     refmodule->reset (refmodule);
     return ret;
 } /* set_setnr_setup */
+
+PRIVATE VOID property_set (OBJECT *tree, SO_P event)
+{
+    WORD signal, offset = EC4SIG3 - EC4SIG2;
+    SetPTime (tree, EC4CUETIME, event->cue_time);
+    SetPTime (tree, EC4ENTRYTIME, event->entry_time);
+    SetPTime (tree, EC4EXITTIME, event->exit_time);
+    SetPFloat (tree, EC4SPEEDX, event->speed.x);
+    SetPFloat (tree, EC4SPEEDY, event->speed.y);
+    SetPFloat (tree, EC4SPEEDZ, event->speed.z);
+    SetPWord (tree, EC4VOLUME, event->volume);
+    SetPWord (tree, EC4SIG1CHANNEL, event->input_ch[0] + 1);
+    SetPFloat (tree, EC4POSX, event->position[0].x);
+    SetPFloat (tree, EC4POSY, event->position[0].y);
+    for (signal = 1; signal < MAXSIGNALS - 1; signal++)
+    {
+        SetPWord (tree, EC4SIG2CHANNEL + (signal - 1) * offset, event->input_ch[signal] + 1);
+        SetPFloat (tree, EC4SIG2OFFX + (signal - 1) * offset, event->position[signal].x);
+        SetPFloat (tree, EC4SIG2OFFY + (signal - 1) * offset, event->position[signal].y);
+        SetPFloat (tree, EC4SIG2OFFZ + (signal - 1) * offset, event->position[signal].z);
+    }
+    SetPWord (tree, EC4KEY, event->ev_key);
+    SetPWord (tree, EC4CHANNEL, event->ev_ch);
+    SetPWord (tree, EC4VELOCITY, event->ev_vel);
+    SetPWord (tree, EC4PORT, event->ev_port);
+}
+
+PRIVATE VOID property_get (OBJECT *tree, SO_P event)
+{
+    WORD signal, offset = EC4SIG3 - EC4SIG2, value;
+    GetPTime (tree, EC4CUETIME, &event->cue_time);
+    GetPTime (tree, EC4ENTRYTIME, &event->entry_time);
+    GetPTime (tree, EC4EXITTIME, &event->exit_time);
+    GetPFloat (tree, EC4SPEEDX, &event->speed.x);
+    GetPFloat (tree, EC4SPEEDY, &event->speed.y);
+    GetPFloat (tree, EC4SPEEDZ, &event->speed.z);
+    GetPWord (tree, EC4VOLUME, &event->volume);
+    event->volume = max (0, min (127, event->volume));
+    GetPWord (tree, EC4SIG1CHANNEL, &value);
+    event->input_ch[0] = value > 0 && value <= 2 * MAXINPUTS ? value - 1 : -1;
+    GetPFloat (tree, EC4POSX, &event->position[0].x);
+    GetPFloat (tree, EC4POSY, &event->position[0].y);
+    for (signal = 1; signal < MAXSIGNALS - 1; signal++)
+    {
+        GetPWord (tree, EC4SIG2CHANNEL + (signal - 1) * offset, &value);
+        event->input_ch[signal] = value > 0 && value <= 2 * MAXINPUTS ? value - 1 : -1;
+        GetPFloat (tree, EC4SIG2OFFX + (signal - 1) * offset, &event->position[signal].x);
+        GetPFloat (tree, EC4SIG2OFFY + (signal - 1) * offset, &event->position[signal].y);
+        GetPFloat (tree, EC4SIG2OFFZ + (signal - 1) * offset, &event->position[signal].z);
+    }
+    GetPWord (tree, EC4KEY, &event->ev_key);
+    GetPWord (tree, EC4CHANNEL, &event->ev_ch);
+    GetPWord (tree, EC4VELOCITY, &event->ev_vel);
+    GetPWord (tree, EC4PORT, &event->ev_port);
+    event->ev_key = max (0, min (127, event->ev_key));
+    event->ev_ch = max (0, min (15, event->ev_ch));
+    event->ev_vel = max (0, min (127, event->ev_vel));
+    event->ev_port = max (0, min (255, event->ev_port));
+    if (event->entry_time > event->exit_time)
+    {
+        LONG swap = event->entry_time;
+        event->entry_time = event->exit_time;
+        event->exit_time = swap;
+    }
+}
+
+PRIVATE VOID property_select (SO_P event)
+{
+    if (!property_window || !event) return;
+    property_event = event;
+    property_original = *event;
+    property_set (property_window->object, event);
+}
+
+PRIVATE VOID property_apply (VOID)
+{
+    SOUNDOBJ edited, old_times;
+    STAT_P status;
+    if (!property_module || !property_window || !property_event) return;
+    status = property_module->status;
+    if (property_event == status->cue_list) return;
+    edited = *property_event;
+    property_get (property_window->object, &edited);
+    old_times = property_original;
+    ComputeSOTimes (&old_times);
+    if ((edited.cue_time != property_original.cue_time ||
+         edited.speed.z != property_original.speed.z) &&
+        edited.entry_time == property_original.entry_time &&
+        edited.exit_time == property_original.exit_time)
+    {
+        ComputeSOTimes (&edited);
+    }
+    RemoveSO (property_event);
+    CopySO (property_event, &edited);
+    InsertSOByOwnTime (property_event, status->cue_list);
+    property_original = *property_event;
+    status->new = status->midi_new = TRUE;
+    if (property_module->window) property_module->window->milli = 1;
+}
+
+PRIVATE VOID property_close (WINDOWP window)
+{
+    STAT_P status = property_module ? property_module->status : NULL;
+    if (status) status->property_open = FALSE;
+    if (property_close_previous) property_close_previous (window);
+}
+
+PRIVATE VOID property_test (VOID)
+{
+    SOUNDOBJ edited;
+    MidiEvPtr event;
+    SHORT ref;
+    if (!property_module || !property_event) return;
+    edited = *property_event;
+    property_get (property_window->object, &edited);
+    ref = (SHORT)property_module->special;
+    if (ref <= 0 || !edited.ev_vel) return;
+    event = MidiNewEv (typeNote);
+    if (event)
+    {
+        Port (event) = edited.ev_port;
+        Chan (event) = edited.ev_ch;
+        Pitch (event) = edited.ev_key;
+        Vel (event) = edited.ev_vel;
+        Dur (event) = QUANT;
+        MidiSendIm (ref, event);
+    }
+}
+
+PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
+{
+    STAT_P status = property_module->status;
+    SO_P next;
+    switch (window->exit_obj)
+    {
+        case EC4CUEOK:
+            property_apply ();
+            window->flags &= ~WI_DLCLOSE;
+            close_window (window);
+            break;
+        case EC4CUECANCEL:
+            window->flags &= ~WI_DLCLOSE;
+            close_window (window);
+            break;
+        case EC4CUEPREVIOUS:
+        case EC4CUENEXT:
+            property_apply ();
+            next = window->exit_obj == EC4CUEPREVIOUS ? PrevSO (property_event) : NextSO (property_event);
+            if (next == status->cue_list)
+                next = window->exit_obj == EC4CUEPREVIOUS ? PrevSO (next) : NextSO (next);
+            if (next != status->cue_list) property_select (next);
+            break;
+        case EC4CUEINSERT:
+            property_apply ();
+            next = CreateCopySO (property_event);
+            if (next) { InsertSOByOwnTime (next, status->cue_list); property_select (next); }
+            break;
+        case EC4CUEDELETE:
+            if (property_event != status->cue_list)
+            {
+                next = NextSO (property_event);
+                if (next == status->cue_list) next = PrevSO (property_event);
+                DestroySO (property_event);
+                if (next != status->cue_list) property_select (next);
+                else close_window (window);
+            }
+            break;
+        case EC4CUESTANDARD:
+            next = NextSO (status->cue_list);
+            if (next != status->cue_list) property_select (next);
+            break;
+        case EC4TEST:
+            property_test ();
+            break;
+        default:
+            if (window->exit_obj >= EC4CUETIME && window->exit_obj <= EC4CUETIME + 4)
+                ClickTimeField (window, EC4CUETIME, mk, 0, 0, UpdateTimeField);
+            else if (window->exit_obj >= EC4ENTRYTIME && window->exit_obj <= EC4ENTRYTIME + 4)
+                ClickTimeField (window, EC4ENTRYTIME, mk, 0, 0, UpdateTimeField);
+            else if (window->exit_obj >= EC4EXITTIME && window->exit_obj <= EC4EXITTIME + 4)
+                ClickTimeField (window, EC4EXITTIME, mk, 0, 0, UpdateTimeField);
+            break;
+    }
+    if (window->opened > 0 && window->exit_obj > 0)
+    {
+        undo_state (window->object, window->exit_obj, SELECTED);
+        redraw_window (window, &window->scroll);
+    }
+}
+
+PRIVATE VOID property_open (WINDOWP refwindow)
+{
+    RTMCLASSP module = Module(refwindow);
+    STAT_P status = module->status;
+    SO_P event;
+    OBJECT *tree = ed4_property_tree ();
+    WORD x, y, w, h;
+    if (property_window && property_window->opened > 0) { top_window (property_window); return; }
+    if (status->cue_list->next == status->cue_list) CreateStandardEvent (module);
+    event = FindSOByTime (status->posit, status->cue_list);
+    if (event == status->cue_list) event = status->cue_list->next;
+    if (event == status->cue_list) return;
+    if (!property_window)
+    {
+        if (!property_fixed) { fix_objs (tree, TRUE); property_fixed = TRUE; }
+        form_center (tree, &x, &y, &w, &h);
+        property_window = crt_dialog (tree, NULL, CLASS_ED4, "ED4 Sound Object", WI_MODELESS);
+        if (!property_window) return;
+        property_window->click = property_click;
+        property_close_previous = property_window->close;
+        property_window->close = property_close;
+    }
+    property_module = module;
+    property_window->module = NULL;
+    property_select (event);
+    do_state (tree, EC4LEARN, DISABLED);
+    do_state (tree, EC4CUEHELP, DISABLED);
+    do_flags (tree, EC4CUECANCEL, UNDO_FLAG);
+    tree[EC4CUESTANDARD].ob_spec.free_string = "First";
+    tree[EC4CUESTANDARD].ob_type = (tree[EC4CUESTANDARD].ob_type & 0xff) | (1 << 8);
+    property_window->edit_obj = find_flags (tree, ROOT, EDITABLE);
+    property_window->edit_inx = NIL;
+    status->property_open = TRUE;
+    if (!open_window (property_window)) hndl_alert (ERR_NOOPEN);
+}
 
 /*****************************************************************************/
 /* MenÅbehandlung                                                            */
@@ -1492,14 +1849,18 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
             switch (item)
             {
                 case MED4NEW:		
-                    if (status->record)
-                    {
-                        CreateStandardEvent (Module(window));
-                    } /* if record */
+                    CreateStandardEvent (Module(window));
                     break;
                 case MED4EDIT:
+                    property_open (window);
                     break;
                 case MED4DEL:
+                    event = FindSOByTime (status->posit, status->cue_list);
+                    if (event != status->cue_list) DestroySO (event);
+                    break;
+                case MED4ALLDEL:
+                    while (status->cue_list->next != status->cue_list)
+                        DestroySO (status->cue_list->next);
                     break;
             } /* switch */
             status->new = TRUE;
@@ -1558,8 +1919,16 @@ PRIVATE BOOLEAN wi_key_mod (WINDOWP window, MKINFO *mk)
     
     switch (mk->scan_code)
     {
+        case 0x12:
+            if (mk->ctrl) { property_open (window); ok = TRUE; }
+            break;
         case INSERT:
             handle_menu_mod (window, MED4EVENTS, MED4NEW);
+            ok = TRUE;
+            break;
+        case DELETE:
+            handle_menu_mod (window, MED4EVENTS, mk->ctrl ? MED4ALLDEL : MED4DEL);
+            ok = TRUE;
             break;
     } /* switch scancode */
     
@@ -1724,23 +2093,26 @@ PRIVATE VOID wi_timer_mod (WINDOWP window)
 {
     RTMCLASSP	module = Module (window);
     SHORT			refNum = (SHORT)module->special;
+    STAT_P status = module->status;
     LONG			numtasks;		
     
-    /* Max. einen Event ausfÅhren */
-    numtasks = MidiCountDTasks(refNum);
-    if (numtasks > 0)
+    if (status->precalc_pending)
     {
-        MidiExec1DTask(refNum);
-        /* Den Rest wegschmeissen */
-        if (numtasks > 1)
-            MidiFlushDTasks(refNum);
-    } /* if numtasks */
+        status->precalc_pending = FALSE;
+        if (module->precalc) module->precalc (module);
+    }
+    if (refNum > 0)
+    {
+        LONG done = 0;
+        for (numtasks = MidiCountDTasks (refNum); numtasks > 0 && done < 32; numtasks--, done++)
+            MidiExec1DTask (refNum);
+        if (MidiCountDTasks (refNum) > 0) window->milli = 1;
+    }
     
-    if (window->opened >0)
+    if (window->opened > 0 && (status->new || (window->flags & WI_JUNK) || status->play))
         redraw_window(window, &window->scroll);
     
-    window->milli = 0; 			/* keine Timer-Funktion mehr bis
-                                 zur nÑchsten énderung */
+    if (refNum <= 0 || !MidiCountDTasks (refNum)) window->milli = 0;
 } /* wi_timer_mod */
 
 /*****************************************************************************/
@@ -1859,19 +2231,20 @@ PUBLIC BOOLEAN open_mod (WORD icon)
     WINDOWP 	window;
     
     /* Fenster suchen */
-    window = search_window (CLASS_ED4, SRCH_CLOSED, icon);
+    window = search_window (CLASS_ED4, SRCH_ANY, icon);
     /* Wenn nicht gefunden */
     if (window == NULL)
     {
-        if (create()>0);	/* Neue Instanz */
-        window = search_window (CLASS_ED4, SRCH_CLOSED, icon);
+        create();	/* Neue Instanz */
+        window = search_window (CLASS_ED4, SRCH_ANY, icon);
     } /* if */
     
     ok = window != NULL;
     
     if (ok)
     {
-        ok = open_window (window);
+        if (window->opened) { top_window (window); ok = TRUE; }
+        else ok = open_window (window);
     } /* if */
     
     return (ok);
@@ -1931,6 +2304,7 @@ PRIVATE	RTMCLASSP create (VOID)
     SHORT			refNum;
     SO_P			header;
     
+    if (instance_count >= max_instances && ed4_module) return ed4_module;
     module = create_module (module_name, instance_count);
     
     if (module != NULL && instance_count < max_instances)
@@ -1957,7 +2331,7 @@ PRIVATE	RTMCLASSP create (VOID)
         module->precalc			= precalc;
         module->message			= message;
         module->create				= create;
-        module->destroy			= destroy_obj;
+        module->destroy			= destroy_mod;
         module->test				= test_obj;
         
         module->file_pointer			= mem_alloc (sizeof (FILE));
@@ -1973,8 +2347,8 @@ PRIVATE	RTMCLASSP create (VOID)
         module->edited->setup		= (SET_P)mem_alloc(sizeof(SETUP));
         module->status 				= (STATUS *)mem_alloc (sizeof(STATUS));
         module->stat_alt 				= (STATUS *)mem_alloc (sizeof(STATUS));
-        module->load					= load_obj;
-        module->save					= save_obj;
+        module->load					= load_ed4;
+        module->save					= save_ed4;
         module->get_dbox				= get_dbox;
         module->set_dbox				= set_dbox;
         module->get_edit				= get_edit_obj;
@@ -2014,9 +2388,15 @@ PRIVATE	RTMCLASSP create (VOID)
         status->volume 	= 127;
         status->input_ch  = 0;
         header 				= CreateSO();
+        if (!header) return NULL;
         header->next 		= header;
         header->prev 		= header;
         status->cue_list 	= header;
+        {
+            STR128 cues;
+            cue_filename (cues);
+            load_cues (module, cues);
+        }
         
         /* TemporÑrer Event */
         status->tmp_event.koors 	= &status->tmp_koors;
@@ -2070,6 +2450,7 @@ PRIVATE VOID init_standard (RTMCLASSP module)
     standard->modus			= MONO;
     standard->raumform		= WUERFEL;
     standard->innenraum		= FALSE;
+    standard->input_source	= ED4_INPUT_MAE;
     
     /* Fluchtpunkt */
     standard->rot_x			= 60;
@@ -2084,24 +2465,31 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
     STRING 	s;
     INT		refNum;
     STAT_P	status = module->status;
+    STR128 cues;
+    SO_P header;
     
+    if (status && status->cue_list)
+    {
+        cue_filename (cues);
+        save_cues (module, cues);
+        header = status->cue_list;
+        while (header->next != header) DestroySO (header->next);
+        DestroySO (header);
+        status->cue_list = NULL;
+    }
     if (msh_available)
     {
-        for (refNum = 0; module != modulep[refNum]; refNum++);
-        
-        if (refNum > 0)
+        refNum = (SHORT)module->special;
+        if (refNum > 0 && refNum < MAXMSAPPLS && modulep[refNum] == module)
         {
-            refNums[instance_count--] = 0;
+            refNums[1] = 0;
+            modulep[refNum] = NULL;
             MidiClose (refNum);				/* abmelden	*/
         } /* if */
         
     } /* if */
-    /* Hier Speicher fÅr SO freigeben
-     sprintf (s, "%ld Events werden freigegeben ...", status->max_events);
-     daktstatus(" ED4-Terminierung ", s);
-     */
-    set_daktstat(100);
-    close_daktstat();
+    if (instance_count > 0) instance_count--;
+    if (ed4_module == module) ed4_module = NULL;
     destroy_obj (module);	/* weiter mit Standard-Routine */
 } /* destroy_mod */
 
@@ -2121,10 +2509,7 @@ PRIVATE SHORT init_midishare (VOID)
         {
             if (instance_count <= max_instances)
             {
-                if (instance_count == 0)
-                    sprintf (s, "PUF");
-                else
-                    sprintf (s, "PUF %d", instance_count + 1);
+                sprintf (s, "ED4");
                 refNum = MidiGetNamedAppl(s); /* Alte Applikation schliessen */
                 if (refNum > 0) MidiClose(refNum);
                 refNum = MidiOpen(s);				/* Applikation fÅr MidiShare îffnen	*/
@@ -2141,8 +2526,7 @@ PRIVATE SHORT init_midishare (VOID)
         
         if (refNum > 0)							/* PrÅfen ob alles klar */
         {
-            instance_count++;
-            refNums[instance_count] = refNum;				/* Merken fÅr term_mod */
+            refNums[1] = refNum;				/* Merken fÔøΩr term_mod */
             MidiSetRcvAlarm(refNum, receive_evts_ed4);	/* Interrupt-Handler */		
             /* An alle anschlieûen */
             try_all_connect (refNum);
@@ -2245,6 +2629,7 @@ PRIVATE BOOLEAN init_rsc (VOID)
     do_flags (ed4_setup, ED4HELP, HELP_FLAG);
     
     menu_enable(menu, MED4, TRUE);
+    menu_enable(ed4_menu, MED4EDIT, TRUE);
     
     return (TRUE);
 } /* init_rsc */

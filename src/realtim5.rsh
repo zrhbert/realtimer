@@ -2507,7 +2507,7 @@ static OBJECT rs_object[] =
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0017, 0x0000, 0x0016, 0x0002,
   MEC4    ,       -1,       -1, G_STRING  ,   /* Object 50 MED4 */
-  NONE, DISABLED, (LONG)"  ED4 4D Editor    \0074 ",
+  NONE, DISABLED, (LONG)"  ED4 4D Editor    ^J ",
   0x0000, 0x0000, 0x0016, 0x0001,
         49,       -1,       -1, G_STRING  ,   /* Object 51 MEC4 */
   NONE, DISABLED, (LONG)"  EC4 4D Cue-List  \007Z ",

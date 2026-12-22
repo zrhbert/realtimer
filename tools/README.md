@@ -235,6 +235,31 @@ while playing at 120 BPM in 4/4, with a higher first beat. The click uses
 the system PSG sound sequence, so it can interrupt other PSG sounds. Modal
 dialogs that stop timer events pause the click; missed beats are not replayed.
 
+### ED4 4D editor
+
+Open **Output > ED4 4D Editor** (Ctrl+J). **Event > Neu** or Insert creates a
+sound object at the current transport position. **Löschen** or Delete removes
+the latest object at or before that position; **Alle löschen** or Ctrl+Delete
+clears the cue list. **Edit** (Ctrl+E) opens the sound-object property editor:
+cue/entry/exit time, X/Y/Z speed, volume, CMI inputs and offsets, and MIDI
+key/channel/velocity/port. Apply saves the edited object; Cancel discards it.
+Previous/Next navigate objects, Insert duplicates the selected object, Delete
+removes it, and First selects the first object. Learn and Help are disabled.
+Playback updates pause while the property editor is open. The EC4 cue-list API
+remains compatible and returns the header sentinel as its first event.
+
+ED4's setup dialog uses **Apply** to update the running settings without closing
+and **Undo** to restore them; closing with pending edits asks whether to apply,
+discard or keep editing. The **Input** radio group switches between MAE (the
+default) and MAA; Apply activates the selected source and it is saved in the
+setup preset. ED4 setup presets use `SETUPS/DEFAULT.ED4`.
+The cue list is stored separately
+in `SETUPS/ED4.CUE`, loaded at startup when present and saved on normal exit
+or through the module's Save command. MIDI output follows the configured CMI
+ports/channels and transport synchronization follows the PUF/TRA toggle.
+MAE is enabled at startup and supplies ED4's live X/Y/Z controls from its
+configured serial mouse port.
+
 ### A3D top view
 
 Open **Output > A3D Anzeige**, then select **Raumform > Draufsicht X/Z**.

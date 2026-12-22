@@ -1,8 +1,6 @@
 /* GEM Resource C Source */
 
-#include <portab.h>
-#include <aes.h>
-#include "ED4_MOD.H"
+#include "ed4_mod.h"
 
 #if !defined(WHITEBAK)
 #define WHITEBAK    0x0040
@@ -95,7 +93,11 @@ static TEDINFO rs_tedinfo[] =
   "@ 12.12.1993",
   "compiliert:  ____________",
   "XXXXXXXXXXXX",
-  SMALL, 0, TE_LEFT , 0x1180, 0, -1, 13, 26
+  SMALL, 0, TE_LEFT , 0x1180, 0, -1, 13, 26,
+  "Input",
+  "\0",
+  "\0",
+  IBM  , 0, TE_LEFT , 0x1180, 0, -1, 6, 1
 };
 
 static WORD RSIB0MASK[] =
@@ -1479,7 +1481,7 @@ static OBJECT rs_object[] =
   NONE, NORMAL, (LONG)"  Neu            INS ",
   0x0000, 0x0000, 0x0015, 0x0001,
   MED4DEL ,       -1,       -1, G_STRING  ,   /* Object 12 MED4EDIT */
-  NONE, NORMAL, (LONG)"  Edit            \007E ",
+  NONE, NORMAL, (LONG)"  Edit            ^E ",
   0x0000, 0x0001, 0x0015, 0x0001,
   MED4ALLDEL,       -1,       -1, G_STRING  ,   /* Object 13 MED4DEL */
   NONE, NORMAL, (LONG)"  L\224schen        DEL ",
@@ -1598,9 +1600,9 @@ static OBJECT rs_object[] =
   0x0002, 0x0002, 0x0009, 0x0802,
   
   /******** Tree 3 ED4_SETUP ****************************************************/
-        -1,        1, ED4OK   , G_BOX     ,   /* Object 0 ED4SETUPROOT */
+        -1,        1, ED4INPUT, G_BOX     ,   /* Object 0 ED4SETUPROOT */
   NONE, NORMAL, (LONG)0x00021101L,
-  0x0000, 0x0000, 0x0434, 0x080C,
+  0x0000, 0x0000, 0x0434, 0x0811,
          7,        2, ED4AUSSENWELTT, G_BOX     ,   /* Object 1  */
   NONE, NORMAL, (LONG)0x00011101L,
   0x0401, 0x0001, 0x000F, 0x0403,
@@ -1660,7 +1662,7 @@ static OBJECT rs_object[] =
   0x0002, 0x0801, 0x0009, 0x0603,
   ED4STANDARD, ED4SETDEC,       25, G_BOX     ,   /* Object 20  */
   NONE, NORMAL, (LONG)0x00FE1121L,
-  0x0401, 0x0005, 0x0014, 0x0004,
+  0x0401, 0x0009, 0x0014, 0x0004,
   ED4SETINC,       -1,       -1, G_BUTTON  ,   /* Object 21 ED4SETDEC */
   SELECTABLE, NORMAL, (LONG)"~-",
   0x0000, 0x0000, 0x0003, 0x0002,
@@ -1684,16 +1686,34 @@ static OBJECT rs_object[] =
   0x0008, 0x0000, 0x0006, 0x0002,
   ED4CANCEL,       -1,       -1, G_BUTTON  ,   /* Object 28 ED4STANDARD */
   SELECTABLE, NORMAL, (LONG)"~Standard",
-  0x000F, 0x0809, 0x0009, 0x0002,
+  0x000F, 0x080E, 0x0009, 0x0002,
   ED4HELP ,       -1,       -1, G_BUTTON  ,   /* Object 29 ED4CANCEL */
   SELECTABLE, NORMAL, (LONG)"~Abbruch",
-  0x001D, 0x0809, 0x0009, 0x0002,
+  0x001D, 0x080E, 0x0009, 0x0002,
   ED4OK   ,       -1,       -1, G_BUTTON  ,   /* Object 30 ED4HELP */
   SELECTABLE, NORMAL, (LONG)"~Hilfe",
-  0x0401, 0x0809, 0x0009, 0x0002,
-  ED4SETUPROOT,       -1,       -1, G_BUTTON  ,   /* Object 31 ED4OK */
-  SELECTABLE|DEFAULT|LASTOB, NORMAL, (LONG)"~OK",
-  0x002A, 0x0809, 0x0009, 0x0002,
+  0x0401, 0x080E, 0x0009, 0x0002,
+  ED4INPUT,       -1,       -1, G_BUTTON  ,   /* Object 31 ED4OK */
+  SELECTABLE|DEFAULT, NORMAL, (LONG)"~OK",
+  0x002A, 0x080E, 0x0009, 0x0002,
+  ED4SETUPROOT, ED4INPUTTITLE, ED4INPUTMAAT, G_BOX     ,   /* Object 32 ED4INPUT */
+  NONE, NORMAL, (LONG)0x00011101L,
+  0x0401, 0x0005, 0x000F, 0x0403,
+  ED4INPUTMAE,       -1,       -1, G_TEXT    ,   /* Object 33 ED4INPUTTITLE */
+  NONE, DRAW3D, (LONG)&rs_tedinfo[17],
+  0x0001, 0x0000, 0x0005, 0x0001,
+  ED4INPUTMAET,       -1,       -1, G_BOX     ,   /* Object 34 ED4INPUTMAE */
+  SELECTABLE|RBUTTON, SELECTED|CROSSED, (LONG)0x00011101L,
+  0x0001, 0x0001, 0x0002, 0x0001,
+  ED4INPUTMAA,       -1,       -1, G_STRING  ,   /* Object 35 ED4INPUTMAET */
+  SELECTABLE, NORMAL, (LONG)"~MAE",
+  0x0003, 0x0001, 0x0004, 0x0001,
+  ED4INPUTMAAT,       -1,       -1, G_BOX     ,   /* Object 36 ED4INPUTMAA */
+  SELECTABLE|RBUTTON, CROSSED, (LONG)0x00011101L,
+  0x0001, 0x0002, 0x0002, 0x0001,
+  ED4INPUT,       -1,       -1, G_STRING  ,   /* Object 37 ED4INPUTMAAT */
+  SELECTABLE|LASTOB, NORMAL, (LONG)"MA~A",
+  0x0003, 0x0002, 0x0004, 0x0001,
   
   /******** Tree 4 ED4_TEXT ****************************************************/
         -1, FED4N   , FED4SHN , G_BOX     ,   /* Object 0  */
@@ -1841,8 +1861,8 @@ static OBJECT *rs_trindex[] =
   &rs_object[34],   /* Tree  1 ED4_HELP */
   &rs_object[48],   /* Tree  2 ED4_DESK */
   &rs_object[50],   /* Tree  3 ED4_SETUP */
-  &rs_object[82],   /* Tree  4 ED4_TEXT */
-  &rs_object[88],   /* Tree  5 ED4_INFO */
-  &rs_object[99],   /* Tree  6 ED4_SHELP */
-  &rs_object[113]    /* Tree  7 ED4_RAUM */
+  &rs_object[88],   /* Tree  4 ED4_TEXT */
+  &rs_object[94],   /* Tree  5 ED4_INFO */
+  &rs_object[105],   /* Tree  6 ED4_SHELP */
+  &rs_object[119]    /* Tree  7 ED4_RAUM */
 };

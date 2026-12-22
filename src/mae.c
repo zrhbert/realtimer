@@ -144,6 +144,7 @@ typedef struct status
 	WORD	port;						/* Nummer der Seriellen Schnittstelle (1...4) */
 	WORD	actualaux;				/* OS-Nummer der Seriellen Schnittstelle (1, 6...9) */
 	WORD	prop;						/* aktueller Proportional-Wert */
+	WORD	mouse_stage;
 } STATUS;
 
 /****** VARIABLES ************************************************************/
@@ -421,6 +422,7 @@ PUBLIC VOID		reset	(RTMCLASSP module)
 
 	status->mousex 	= 0;	
 	status->mousey 	= 0;	
+	status->mouse_stage = 0;
 	status->buttonl 	= FALSE;	
 	status->buttonm 	= FALSE;	
 	status->buttonr 	= FALSE;	
@@ -435,6 +437,7 @@ PUBLIC VOID		precalc	(RTMCLASSP module)
 	STAT_P	status = module->status;
 	BYTE		byte;
 	WORD		port = status->actualaux;
+	WORD		delta;
 		
 	while (Bconstat(port))
 	{
@@ -442,23 +445,20 @@ PUBLIC VOID		precalc	(RTMCLASSP module)
 		if (((UBYTE)byte>=0x80) && ((UBYTE)byte<=0x87))
 		{
 			/* Tasten */
-
 			status->buttonl	= !(byte & 0x4);
 			status->buttonm	= !(byte & 0x2);
 			status->buttonr	= !(byte & 0x1);
-			
-			/* Erste Messung */
-			byte = Bconin(port); /* Umwandlung von */
-			status->mousex	+= (WORD)byte;			/* Signed Char in Unsigned Word */
-			byte = Bconin(port);
-			status->mousey	-= (WORD)byte;
-			
-			/* Zweite Messung addieren */
-			byte = Bconin(port);
-			status->mousex	+= (WORD)byte;
-			byte = Bconin(port);
-			status->mousey	-= (WORD)byte;
-			
+			status->mouse_stage = 1;
+			continue;
+		}
+		if (status->mouse_stage > 0 && byte < 128)
+		{
+			delta = byte < 64 ? byte : (WORD)byte - 128;
+			if (status->mouse_stage == 1 || status->mouse_stage == 3)
+				status->mousex += delta;
+			else
+				status->mousey -= delta;
+			if (++status->mouse_stage > 4) status->mouse_stage = 0;
 			if (status->mousex > MAXMOUSE)
 				status->mousex =  MAXMOUSE;
 			else if(status->mousex<-MAXMOUSE)
@@ -468,7 +468,7 @@ PUBLIC VOID		precalc	(RTMCLASSP module)
 				status->mousey =  MAXMOUSE;
 			else if (status->mousey < -MAXMOUSE)
 				status->mousey = -MAXMOUSE;
-		} /* if */
+		}
 	} /* while */
 
 } /* precalc */
@@ -790,7 +790,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		} /* if */
 
 		/* Status-Strukturen initialisieren */
-		mem_set(module->status, 0, (UWORD) sizeof(SETUP));
+		mem_set(module->status, 0, (UWORD) sizeof(STATUS));
 		module->status->port			=  MAUSPORT;
 	
 		/* Setup-Strukturen initialisieren */

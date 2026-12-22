@@ -16,6 +16,7 @@ int test_dispobj (FILE *out);
 int test_menu (FILE *out);
 int test_help (FILE *out);
 int test_midikern (FILE *out);
+int test_ed4 (FILE *out);
 
 int main (void)
 {
@@ -40,6 +41,7 @@ int main (void)
 	failures += test_menu (out);
 	failures += test_help (out);
 	failures += test_midikern (out);
+	failures += test_ed4 (out);
 	fprintf (out, "RESULT %d\n", failures);
 	if (fclose (out) != 0) return 1;
 	return failures ? 1 : 0;
