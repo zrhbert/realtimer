@@ -1281,6 +1281,7 @@ PRIVATE VOID init_variables (RTMCLASSP module)
 	DefineBoolVar(VAR_TRA_FFWD, 			"TRA FFwd", 0);
 	DefineBoolVar(VAR_TRA_REW, 			"TRA Rew", 0);
 	DefineBoolVar(VAR_TRA_CLICK, 			"TRA Click", 0);
+	DefineVar(module, VAR_TRA_TEMPO, "TRA Tempo BPM", 0, 20, 300, 120, VAR_UNIT_INDEX);
 
 	set_daktstat(80);
 	DefineCMIVar(VAR_ED4_PRESEL_INPUT, 	"ED4 Input", 0); 

@@ -167,6 +167,8 @@ typedef	struct status
 	KOOR_ALL timeline_render_values;
 	LONG	timeline_record_pos;
 	BOOLEAN	timeline_record_valid;
+	WORD tempo;
+	ULONG play_generation;
 	DISPOBJP	timeline_cube;
 	DISPOBJP	timeline_text[MAXSIGNALS][4];
 	WORD	timeline_cube_work;
@@ -336,7 +338,8 @@ MSH_RCVALARM_CALLBACK (receive_evts_puf, refNum)
 				{
 					status->posit 		= get_posit((MidiSTPtr)event);
 					status->play = TRUE;
-					myTask = MidiTask(play_task_puf, MidiGetTime() + QUANT, refNum, 0, 0, 0);
+					myTask = MidiTask(play_task_puf, MidiGetTime() + TEMPO_INTERVAL(status->tempo ? status->tempo : TEMPO_DEFAULT),
+					                  refNum, (LONG)status->play_generation, 0, 0);
 					window->milli = 1;
 					status->new	  = TRUE;
 				} /* if */
@@ -500,6 +503,7 @@ MSH_TASK_CALLBACK (play_task_puf, date, refNum, a1, a2, a3)
 
 	if (refNum > 0 && status->play)
 	{
+		if ((ULONG)a1 != status->play_generation) return;
 		window->milli = 1; /* So bald wie möglich updaten */
 	
 		/* Wenn weiterhin aufgenommen/gespielt werden soll, 
@@ -508,7 +512,8 @@ MSH_TASK_CALLBACK (play_task_puf, date, refNum, a1, a2, a3)
 		{
 			/* Vor dem nächsten apply die Daten berechnen */
 			status->precalc_pending = TRUE;	/* precalc() läuft in wi_timer_mod() im Hauptprogramm, nicht im Kernel-Kontext */
-			myTask = MidiTask(play_task_puf, MidiGetTime() + QUANT, refNum, 0, 0, 0);
+			myTask = MidiTask(play_task_puf, MidiGetTime() + TEMPO_INTERVAL(status->tempo ? status->tempo : TEMPO_DEFAULT),
+			                  refNum, (LONG)status->play_generation, 0, 0);
 		} /* if play */
 		
 		/* Zeit weiterzählen */
@@ -757,15 +762,17 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 			if (status->sync)
 			{
 				position(module, posit);    /* find actual position */
+				status->play_generation++;
 				status->play = TRUE;
 				status->new	  = TRUE;
 				window->milli = 1;
-				myTask = MidiTask(play_task_puf, MidiGetTime(), refNum, 0, 0, 0);
+				myTask = MidiTask(play_task_puf, MidiGetTime(), refNum, (LONG)status->play_generation, 0, 0);
 			} /* if */
 			break;
 		case RTM_STOP:
 			if (status->sync)
 			{
+				status->play_generation++;
 				module->reset (module);
 				status->posit 			= posit;
 				if (status->play)	send_stop (module);
@@ -777,6 +784,17 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 		case SET_VAR:
 			switch (variable)
 			{
+				case VAR_TRA_TEMPO:
+					if (value < TEMPO_MIN || value > TEMPO_MAX) break;
+					if (status->tempo != (WORD)value)
+					{
+						status->tempo = (WORD)value;
+						status->play_generation++;
+						if (status->play && refNum > 0)
+							MidiTask(play_task_puf, MidiGetTime() + TEMPO_INTERVAL(status->tempo),
+							          refNum, (LONG)status->play_generation, 0, 0);
+					}
+					break;
 				case VAR_RECORD:
 					if (status->record != (BOOLEAN)value)
 						status->timeline_record_valid = FALSE;
@@ -2781,6 +2799,7 @@ PRIVATE VOID init_messages (RTMCLASSP module)
 
 	add_rcv(VAR_SET_PUF,  module);	/* Message einklinken */
 	var_set_max(var_module, VAR_SET_PUF, MAXSETUPS);
+	add_rcv(VAR_TRA_TEMPO, module);
 	add_rcv(VAR_RECORD, module);	/* Message einklinken */
 	for (signal = 0; signal<MAXSIGNALS; signal++)
 	{

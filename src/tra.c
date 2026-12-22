@@ -101,7 +101,7 @@ V 1.00, 17.04.93
 #define YUNITS 1                       /* Y-Einheiten für Scrolling */
 #define INITX  1								/* X-Anfangsposition */
 #define INITY  ( 3 * gl_hbox)				/* Y-Anfangsposition */
-#define INITW  (36 * gl_wbox)          /* Anfangsbreite in Pixel */
+#define INITW  (82 * gl_wbox)          /* Anfangsbreite in Pixel */
 #define INITH  ( 8 * gl_hbox)          /* Anfangshöhe in Pixel */
 #define MILLI  10000							/* Millisekunden für Zeitablauf */
 #define TRA_RSC_NAME "TRA_MOD.RSC"		/* Name der Resource-Datei */
@@ -111,7 +111,6 @@ V 1.00, 17.04.93
 #define MAXMODULES 10						/* Max. Anz. Instanzen */
 #define MAXSETUPS 0
 
-#define CLICK_BEAT_MS       500L		/* 120 BPM */
 #define CLICK_BEATS_PER_BAR 4
 #define CLICK_MAX_LATE_MS   50L
 
@@ -161,6 +160,7 @@ typedef	struct status
 	ULONG click_seen_generation;
 	LONG click_next_beat;
 	BOOLEAN click_scheduled;
+	WORD tempo;
 	volatile BOOLEAN play_error;
 	TFilter	filter;			/* Midi-In-Filter	*/
 	BOOLEAN new;				/* komplett neu zeichnen */
@@ -996,7 +996,8 @@ MSH_TASK_CALLBACK (play_task_tra, date, refNum, a1, a2, a3)
 	{
 		if (!status->sync_in)
 		{
-			myTask = MidiTask(play_task_tra, MidiGetTime() + QUANT, refNum, a1, 0, 0);
+			myTask = MidiTask(play_task_tra, MidiGetTime() + TEMPO_INTERVAL(status->tempo ? status->tempo : TEMPO_DEFAULT),
+			                  refNum, a1, 0, 0);
 			if (!myTask)
 			{
 				status->play_error = TRUE;
@@ -1084,6 +1085,7 @@ PRIVATE VOID service_click (RTMCLASSP module)
 	STAT_P status = module->status;
 	ULONG generation;
 	LONG position, position_time, elapsed, current, remainder, beat;
+	WORD beat_ms = 60000L / (status->tempo ? status->tempo : TEMPO_DEFAULT);
 
 	if (!status->play || !status->click)
 	{
@@ -1104,9 +1106,9 @@ PRIVATE VOID service_click (RTMCLASSP module)
 
 	if (!status->click_scheduled || generation != status->click_seen_generation)
 	{
-		remainder = position % CLICK_BEAT_MS;
-		if (remainder < 0) remainder += CLICK_BEAT_MS;
-		status->click_next_beat = position + (remainder ? CLICK_BEAT_MS - remainder : 0);
+		remainder = position % beat_ms;
+		if (remainder < 0) remainder += beat_ms;
+		status->click_next_beat = position + (remainder ? beat_ms - remainder : 0);
 		status->click_seen_generation = generation;
 		status->click_scheduled = TRUE;
 	} /* if */
@@ -1118,17 +1120,26 @@ PRIVATE VOID service_click (RTMCLASSP module)
 
 	if (current >= status->click_next_beat)
 	{
-		remainder = current % CLICK_BEAT_MS;
-		if (remainder < 0) remainder += CLICK_BEAT_MS;
+		remainder = current % beat_ms;
+		if (remainder < 0) remainder += beat_ms;
 		beat = current - remainder;
 		/* Do not play a burst of old clicks after a modal dialog or stall. */
 		if (remainder <= CLICK_MAX_LATE_MS && status->play && status->click
 		    && generation == status->click_generation)
-			play_click_sound ((beat / CLICK_BEAT_MS) % CLICK_BEATS_PER_BAR == 0);
-		status->click_next_beat = beat + CLICK_BEAT_MS;
+			play_click_sound ((beat / beat_ms) % CLICK_BEATS_PER_BAR == 0);
+		status->click_next_beat = beat + beat_ms;
 	} /* if */
 
 } /* service_click */
+
+PRIVATE VOID show_tempo (WINDOWP window, WORD tempo)
+{
+	STRING text;
+	if (!window || !window->object) return;
+	sprintf (text, "%d BPM", tempo);
+	set_ptext (window->object, TRATEMPO, text);
+	if (window->opened) draw_object (window, TRATEMPO);
+}
 
 /*****************************************************************************/
 
@@ -1168,7 +1179,7 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 			status->position_time = MidiGetTime ();
 			status->play			= TRUE;
 			advance_generation (&status->click_generation);
-			myTask = MidiTask(play_task_tra, MidiGetTime() + QUANT, refNum,
+			myTask = MidiTask(play_task_tra, MidiGetTime() + TEMPO_INTERVAL(status->tempo ? status->tempo : TEMPO_DEFAULT), refNum,
 			                  (LONG)status->play_generation, 0, 0);
 			if (!myTask) status->play_error = TRUE;
 			if (status->sync_in)
@@ -1199,6 +1210,20 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 		case SET_VAR:			/* Record ein/ausschalten */
 			switch (variable)
 			{
+				case VAR_TRA_TEMPO:
+					if (value < TEMPO_MIN || value > TEMPO_MAX) break;
+					if (status->tempo != (WORD)value)
+					{
+						status->tempo = (WORD)value;
+						advance_generation (&status->play_generation);
+						advance_generation (&status->click_generation);
+						status->click_scheduled = FALSE;
+						show_tempo (window, status->tempo);
+						if (status->play && !status->sync_in && refNum > 0)
+							MidiTask(play_task_tra, MidiGetTime() + TEMPO_INTERVAL(status->tempo),
+							         refNum, (LONG)status->play_generation, 0, 0);
+					}
+					break;
 				case VAR_TRA_CLICK:
 					if (status->click != (value != 0))
 					{
@@ -1406,6 +1431,16 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	switch (window->exit_obj)
 	{
 
+		case TRATEMPO:
+		{
+			LONG value = status->tempo ? status->tempo : TEMPO_DEFAULT;
+			dzahl (&value, mk->mox, mk->moy, " Tempo BPM ");
+			if (value >= TEMPO_MIN && value <= TEMPO_MAX)
+				send_variable (VAR_TRA_TEMPO, value);
+			undo_state (window->object, TRATEMPO, SELECTED);
+			draw_object (window, TRATEMPO);
+			break;
+		}
 		case TRABIGPUF:
 			send_variable(VAR_PUF_PLAY, TRUE);
 			send_variable(VAR_BIG_PLAY, TRUE);
@@ -1611,6 +1646,7 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 	if (window != NULL)
 	{
 		WINDOW_INITOBJ_OBJ
+		if (window->scroll.w < transport->ob_width) window->scroll.w = transport->ob_width;
 
 		window->flags     = FLAGS | WI_MODELESS;
 		window->icon      = icon;
@@ -1872,6 +1908,7 @@ PRIVATE RTMCLASSP create (VOID)
 		add_rcv(VAR_TRA_PLAY, module);	/* Message einklinken */
 		add_rcv(VAR_TRA_STOP, module);	/* Message einklinken */
 		add_rcv(VAR_TRA_CLICK, module);	/* Message einklinken */
+		add_rcv(VAR_TRA_TEMPO, module);
 		add_rcv(VAR_TRA_FFWD, module);	/* Message einklinken */
 		add_rcv(VAR_TRA_REW, module);		/* Message einklinken */
 		add_rcv(VAR_RECORD,   module);	/* Message einklinken */
@@ -1882,6 +1919,7 @@ PRIVATE RTMCLASSP create (VOID)
 		add_rcv(VAR_CYCLE_STOP, module);	/* Message einklinken */
 
 		/* VAR initialisieren */
+		send_variable(VAR_TRA_TEMPO, TEMPO_DEFAULT);
 		send_variable(VAR_TRA_CLICK, FALSE);
 		send_variable(VAR_TRA_STOP, TRUE);
 		send_variable(VAR_PUF_PLAY, TRUE);

@@ -918,6 +918,22 @@ int test_puf (FILE *out)
 	actual.setup = &setup;
 	state.header = &head;
 	state.max_events = 5;
+	msg.variable.variable = VAR_TRA_TEMPO;
+	msg.variable.value = 60;
+	message (&module, SET_VAR, &msg);
+	if (state.tempo != 60 || TEMPO_INTERVAL (state.tempo) != 250)
+	{
+		fputs ("FAIL PUF follows the shared tempo\n", out);
+		failures++;
+	}
+	msg.variable.value = 301;
+	message (&module, SET_VAR, &msg);
+	if (state.tempo != 60)
+	{
+		fputs ("FAIL PUF rejects out-of-range tempo\n", out);
+		failures++;
+	}
+	state.tempo = TEMPO_DEFAULT;
 	head.next = &events[0];
 	head.prev = &events[4];
 	for (i = 0; i < 4; i++) events[i].next = &events[i + 1];

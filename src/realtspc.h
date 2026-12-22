@@ -53,6 +53,10 @@
 #define MAXEDGE 128		/* Max. Zahl der Linien fÅr Polygone */
 
 #define QUANT 125			/* Aufruf alle xxx Millisekunden fÅr Puffersequencer */
+#define TEMPO_DEFAULT 120
+#define TEMPO_MIN 20
+#define TEMPO_MAX 300
+#define TEMPO_INTERVAL(bpm) ((QUANT * TEMPO_DEFAULT + (bpm) / 2) / (bpm))
 
 #define WAVES 6			/* Anzahl der Wellenformen fÅr LFO und MTR */
 #define WAVESTEPS 360	/* Anzahl der Schritte pro Wellenform */

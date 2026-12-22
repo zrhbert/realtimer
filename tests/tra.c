@@ -20,9 +20,12 @@ static unsigned short periods[16];
 static int clicks;
 static int record_updates;
 static LONG last_record;
+static LONG task_date, task_generation;
 
 MidiEvPtr test_tra_midi_task (MkTaskPtr proc, LONG date, SHORT ref, LONG a1, LONG a2, LONG a3)
 {
+	task_date = date;
+	task_generation = a1;
 	return (MidiEvPtr)1;
 }
 
@@ -187,6 +190,42 @@ int test_tra (FILE *out)
 		failures++;
 	}
 	state.punch_in = FALSE;
+	state.play = FALSE;
+
+	now = 1000;
+	state.play = TRUE;
+	state.click = FALSE;
+	state.tempo = TEMPO_DEFAULT;
+	msg.variable = VAR_TRA_TEMPO;
+	msg.value = 60;
+	message (&module, SET_VAR, &msg);
+	if (state.tempo != 60 || task_date != 1250 || task_generation != state.play_generation)
+	{
+		fprintf (out, "FAIL TRA tempo reschedules playback (%d %ld %ld)\n",
+		         state.tempo, task_date, task_generation);
+		failures++;
+	}
+	msg.value = 301;
+	message (&module, SET_VAR, &msg);
+	if (state.tempo != 60)
+	{
+		fputs ("FAIL TRA rejects out-of-range tempo\n", out);
+		failures++;
+	}
+	state.play = FALSE;
+	state.tempo = 60;
+	state.click = TRUE;
+	state.play = TRUE;
+	state.click_scheduled = FALSE;
+	clicks = 0;
+	service_at (0);
+	service_at (500);
+	service_at (1000);
+	if (clicks != 2)
+	{
+		fputs ("FAIL TRA metronome follows BPM\n", out);
+		failures++;
+	}
 	state.play = FALSE;
 	modulep[1] = NULL;
 	tra_module = NULL;

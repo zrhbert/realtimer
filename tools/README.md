@@ -237,7 +237,11 @@ MIDI quarter-frame messages are passed through, and timed notes emit a Note
 Off at the end of their duration.
 
 The transport's **C** shortcut toggles the Atari speaker click. It sounds
-while playing at 120 BPM in 4/4, with a higher first beat. The click uses
+while playing in 4/4, with a higher first beat. Click **120 BPM** at the
+right end of the transport to enter a tempo from 20 to 300 BPM. The default
+is 120; TRA and synchronized PUF playback share the same tempo. The PUF
+timeline keeps its nominal 125 ms sample grid and scales playback time.
+The click uses
 the system PSG sound sequence, so it can interrupt other PSG sounds. Modal
 dialogs that stop timer events pause the click; missed beats are not replayed.
 

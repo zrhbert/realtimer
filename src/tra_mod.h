@@ -24,6 +24,7 @@
 #define TRASYNCLOCK 42  /* BOXTEXT in Baum TRANSPORT */
 #define TRASYNCOUT 43  /* BOXTEXT in Baum TRANSPORT */
 #define TRASYNC  44  /* BOXTEXT in Baum TRANSPORT */
+#define TRATEMPO 45  /* BOXTEXT in Baum TRANSPORT */
 
 #define TRA_TEXT 1   /* Formular/Dialog */
 #define FTRAN    1   /* STRING in Baum TRA_TEXT */

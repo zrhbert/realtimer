@@ -557,12 +557,15 @@ static ICONBLK rs_iconblk[] =
     0,   0,  20,   0,  32,  30,   0,  32,  72,   8
 };
 
+static TEDINFO tempo_ted =
+{ "120 BPM", "___ BPM", "999 BPM", IBM, 0, TE_CNTR, 0x1180, 0, 0, 8, 8 };
+
 static OBJECT rs_object[] =
 { 
   /******** Tree 0 TRANSPORT ****************************************************/
         -1, TRACLICK, TRASYNC , G_BOX     ,   /* Object 0  */
   NONE, NORMAL, (LONG)0x00FE1101L,
-  0x0000, 0x0000, 0x044A, 0x0803,
+  0x0000, 0x0000, 0x0452, 0x0803,
   TRAPUNCHIN,       -1,       -1, G_BOXTEXT ,   /* Object 1 TRACLICK */
   SELECTABLE, NORMAL, (LONG)&rs_tedinfo[0],
   0x0000, 0x0000, 0x0405, 0x0801,
@@ -692,9 +695,12 @@ static OBJECT rs_object[] =
   TRASYNC ,       -1,       -1, G_BOXTEXT ,   /* Object 43 TRASYNCOUT */
   SELECTABLE, NORMAL, (LONG)&rs_tedinfo[28],
   0x0045, 0x0801, 0x0405, 0x0801,
-         0,       -1,       -1, G_BOXTEXT ,   /* Object 44 TRASYNC */
-  SELECTABLE|LASTOB, NORMAL, (LONG)&rs_tedinfo[29],
+  TRATEMPO,       -1,       -1, G_BOXTEXT ,   /* Object 44 TRASYNC */
+  SELECTABLE, NORMAL, (LONG)&rs_tedinfo[29],
   0x043F, 0x0801, 0x0405, 0x0801,
+         0,       -1,       -1, G_BOXTEXT ,   /* Object 45 TRATEMPO */
+  SELECTABLE|LASTOB, NORMAL, (LONG)&tempo_ted,
+  0x044A, 0x0000, 0x0008, 0x0801,
   
   /******** Tree 1 TRA_TEXT ****************************************************/
         -1, FTRAN   , FTRAH   , G_BOX     ,   /* Object 0  */
@@ -794,8 +800,8 @@ static OBJECT rs_object[] =
 
 static OBJECT *rs_trindex[] =
 { &rs_object[0],   /* Tree  0 TRANSPORT */
-  &rs_object[45],   /* Tree  1 TRA_TEXT */
-  &rs_object[49],   /* Tree  2 TRA_DESK */
-  &rs_object[51],   /* Tree  3 TRA_INFO */
-  &rs_object[60]    /* Tree  4 TRA_HELP */
+  &rs_object[46],   /* Tree  1 TRA_TEXT */
+  &rs_object[50],   /* Tree  2 TRA_DESK */
+  &rs_object[52],   /* Tree  3 TRA_INFO */
+  &rs_object[61]    /* Tree  4 TRA_HELP */
 };

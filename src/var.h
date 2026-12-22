@@ -238,7 +238,8 @@ enum {VAR_VAR0 = 1,						/* bis zu 128 Systemvariablen */
 		VAR_SET_SYN, 
 		VAR_SET_TRA, 
 		VAR_SET_VAR, 
-		VAR_SET_VER
+		VAR_SET_VER,
+		VAR_TRA_TEMPO
 		};
 
 /****** TYPES ****************************************************************/
