@@ -280,7 +280,7 @@ PRIVATE BOOLEAN send_event			_((RTMCLASSP module, INT miditrack, INT vel));
 PRIVATE BOOLEAN send_stop 			_((RTMCLASSP module));
 PRIVATE VOID	init_messages 		_((RTMCLASSP module));
 PRIVATE VOID	init_standard 		_((RTMCLASSP module));
-PRIVATE VOID	init_events 		_((RTMCLASSP module));
+PRIVATE BOOLEAN	init_events 		_((RTMCLASSP module));
 PRIVATE SHORT	init_midishare 	_((VOID));
 
 PRIVATE BOOL RemoveEvent (PUFEVP event);
@@ -1729,7 +1729,9 @@ PRIVATE VOID timeline_cursor (WINDOWP window, STAT_P status, LONG position, CONS
 	if (area.w <= 0 || area.h <= 0 || x < area.x || x >= area.x + area.w) return;
 	line_default (vdi_handle);
 	vswr_mode (vdi_handle, MD_XOR);
-	if (window->opened > 0)
+	/* A window redraw already owns the AES rectangle iterator. Drawing here
+	   must not restart it, or the outer redraw skips the remaining rectangles. */
+	if (window->opened > 0 && !limit)
 	{
 		handle = window->handle;
 		wind_get (handle, WF_FIRSTXYWH, &visible.x, &visible.y, &visible.w, &visible.h);
@@ -1880,14 +1882,30 @@ GLOBAL VOID wi_draw_mod (WINDOWP window)
 	STRING text;
 	KOOR_SINGLE *koor;
 
-	if (!status->timeline_cube_update) clr_scroll (window);
+	if (!status->timeline_cube_update)
+	{
+		RECT clear = window->scroll;
+		if (saved.w <= 0 || saved.h <= 0 ||
+		    (rc_intersect (&saved, &clear) && clear.x == window->scroll.x &&
+		     clear.y == window->scroll.y && clear.w == window->scroll.w &&
+		     clear.h == window->scroll.h))
+			clr_scroll (window);
+		else if (clear.w > 0 && clear.h > 0)
+			clr_area (&clear);
+	}
 	if (!status->koors_p || status->timeline_zoom <= 0) return;
 	text_default (vdi_handle);
 	InvalidVdiTextState ();
 	line_default (vdi_handle);
 	timeline_init_font (status);
-	sprintf (text, "+/- %dpx", status->timeline_zoom);
-	v_gtext (vdi_handle, window->scroll.x + 2, window->scroll.y + 1, text);
+	area = window->scroll;
+	area.w = PUF_FIXED_WIDTH < area.w ? PUF_FIXED_WIDTH : area.w;
+	area.h = PUF_HEADER_HEIGHT < area.h ? PUF_HEADER_HEIGHT : area.h;
+	if (area.w > 0 && area.h > 0 && rc_intersect (&saved, &area))
+	{
+		sprintf (text, "+/- %dpx", status->timeline_zoom);
+		v_gtext (vdi_handle, window->scroll.x + 2, window->scroll.y + 1, text);
+	}
 
 	area = window->scroll;
 	area.x = left;
@@ -1898,17 +1916,23 @@ GLOBAL VOID wi_draw_mod (WINDOWP window)
 		set_clip (TRUE, &area);
 		step = 1;
 		while (step * status->timeline_zoom < 12 * gl_wchar) step *= 2;
-		first = (window->doc.x / (step * status->timeline_zoom)) * step;
-		last = (window->doc.x + window->scroll.w - PUF_FIXED_WIDTH) / status->timeline_zoom;
+		first = (window->doc.x + area.x - left - 9 * gl_wchar) / (step * status->timeline_zoom);
+		if (first < 0) first = 0;
+		first *= step;
+		last = (window->doc.x + area.x + area.w - left) / status->timeline_zoom;
 		for (index = first; index <= last && index <= (LONG)status->max_events; index += step)
 		{
 			x = (LONG)left + index * status->timeline_zoom - window->doc.x;
-			millis = index * QUANT;
-			sprintf (text, "%02ld:%02ld.%03ld", millis / 60000,
-			         (millis / 1000) % 60, millis % 1000);
-			v_gtext (vdi_handle, (WORD)x + 2, window->scroll.y + 1, text);
-			timeline_line ((WORD)x, window->scroll.y + gl_hchar + 1,
-			               (WORD)x, window->scroll.y + gl_hchar + 3);
+			if (x + 2 < area.x + area.w && x + 2 + 9 * gl_wchar > area.x)
+			{
+				millis = index * QUANT;
+				sprintf (text, "%02ld:%02ld.%03ld", millis / 60000,
+				         (millis / 1000) % 60, millis % 1000);
+				v_gtext (vdi_handle, (WORD)x + 2, window->scroll.y + 1, text);
+			}
+			if (x >= area.x && x < area.x + area.w)
+				timeline_line ((WORD)x, window->scroll.y + gl_hchar + 1,
+				               (WORD)x, window->scroll.y + gl_hchar + 3);
 		}
 		set_clip (TRUE, &saved);
 	}
@@ -2292,7 +2316,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 			           status->timeline_zoom + 2;
 			if (start < edge) start = edge;
 			if (end > right_edge) end = right_edge;
-			if (status->record && start < end)
+			if (status->record && current != status->timeline_last_pos && start < end)
 			{
 				area = window->scroll;
 				area.x = (WORD)start;
@@ -2615,7 +2639,12 @@ PRIVATE	RTMCLASSP create (VOID)
 		status->varmodule = var_module;
 		status->manmodule = man_module;
 		status->tramodule = tra_module; 
-		init_events(module);
+		if (!init_events(module))
+		{
+			hndl_alert (ERR_NOMEMORY);
+			destroy_obj (module);
+			return NULL;
+		}
 		
 		/* Setup-Strukturen initialisieren */
 		init_standard(module);
@@ -2793,7 +2822,7 @@ PRIVATE VOID init_standard (RTMCLASSP module)
 	standard->reihenfolge = RSIGNALE;
 } /* init_standard */
 
-PRIVATE VOID init_events (RTMCLASSP module)
+PRIVATE BOOLEAN init_events (RTMCLASSP module)
 {
 	STAT_P		status = module->status;
 	LONG			event, max_events = 0, event_size;
@@ -2845,6 +2874,11 @@ PRIVATE VOID init_events (RTMCLASSP module)
 			mem_free (koors);
 			mem_free (tracks);
 			mem_free (volumes);
+			if (!max_events)
+			{
+				close_daktstat ();
+				return FALSE;
+			}
 			/* Kleineres Stück probieren */
 			max_events /= 2;
 		}
@@ -2905,6 +2939,7 @@ PRIVATE VOID init_events (RTMCLASSP module)
 	status->max_events	= event;
 	status->header			= header;		/* Zeiger auf Header-Event übernehmen */
 	close_daktstat();
+	return TRUE;
 } /* init_events */
 
 PRIVATE PUFEVP CreateEvent (VOID)

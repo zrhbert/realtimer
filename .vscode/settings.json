@@ -7,6 +7,7 @@
     // tools/atari_sdk_link.sh points at the newest installed extension built
     // for this Mac's CPU (x64 or arm64) before every build.
     "realtimer.atariSdk": "/Users/bertramd/.atari-sdk",
+    "realtimer.emutos14": "/Users/bertramd/Documents/Development/Hatari/ROM/EMUTOS/emutos-1024k-1.4/etos1024k.img",
     "atariSTDev.path": "/Users/bertramd/.atari-sdk",
     "realtimer.magicOnLinuxPath": "/Users/bertramd/Documents/Development/magiclinux/build/magic-on-linux",
     "terminal.integrated.env.osx": {

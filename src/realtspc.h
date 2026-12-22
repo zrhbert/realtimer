@@ -346,7 +346,10 @@ GLOBAL VOID AddEdge (POLY_P poly, WORD from, WORD to, WORD style, WORD begin, WO
 
 GLOBAL VOID daktstatus 		_((const BYTE *title, const BYTE *text));
 GLOBAL VOID close_daktstat _((VOID));
+GLOBAL VOID close_daktstat_now _((VOID));
 GLOBAL VOID set_daktstat	_((WORD percent));
+GLOBAL VOID begin_init_progress _((WORD total));
+GLOBAL VOID finish_init_progress _((VOID));
 
 GLOBAL VOID	dzahl 			_((LONG *number, INT posx, INT posy, STRING title));
 GLOBAL VOID	dzeit	 			_((LONG *time, INT posx, INT posy, STRING title));

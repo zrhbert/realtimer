@@ -183,6 +183,8 @@ GLOBAL VOID    close_top      _((VOID));
 GLOBAL VOID    close_all      _((BOOLEAN delete, BOOLEAN close_desk));
 GLOBAL BOOLEAN close_all_checked _((BOOLEAN delete, BOOLEAN close_desk));
 GLOBAL BOOLEAN setup_dialogs_check _((VOID));
+GLOBAL VOID save_setup_dialog_positions _((VOID));
+GLOBAL WORD gem_window_count _((VOID));
 GLOBAL VOID    draw_window    _((WINDOWP window));
 GLOBAL VOID    draw_dispobjs  _((WINDOWP window));
 GLOBAL BOOLEAN update_dispobjs _((WINDOWP window));

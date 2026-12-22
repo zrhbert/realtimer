@@ -37,7 +37,17 @@
             "label": "Atari ST: run",
             "command": "${config:realtimer.atariSdk}/hatari/hatari",
             "osx": {
-                "command": "${config:realtimer.atariSdk}/hatari/Hatari.app/Contents/MacOS/Hatari"
+                "command": "${config:realtimer.atariSdk}/hatari/Hatari.app/Contents/MacOS/Hatari",
+                "args": [
+                    "--tos", "${config:realtimer.emutos14}",
+                    "--confirm-quit", "no",
+                    "--sound", "off",
+                    "--memsize", "4",
+                    "--mono",
+                    "--fast-forward", "yes",
+                    "--parse", "${config:realtimer.atariSdk}/hatari/db.ini",
+                    "${workspaceFolder}${/}realtim5.prg"
+                ]
             },
             "args": [
                 "--tos", "${config:realtimer.atariSdk}/hatari/etos512us.img",

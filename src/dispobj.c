@@ -258,13 +258,14 @@ LOCAL VOID	MessageDispobj	(DISPOBJP dispobj, WORD type, VOID *msg)
 	UWORD 	variable = ((MSG_SET_VAR *)msg)->variable;
 	LONG		value		= ((MSG_SET_VAR *)msg)->value;
 	WORD		x;
+	UWORD		mask = dispobj->var_mask;
 	
 	switch(type)
 	{
 		case SET_VAR:				/* Systemvariable auf neuen Wert setzen */
 			/* Find variable slot */
-			for (x = 0; x < MAXPOS; x++) {
-				if (dispobj->var[x] == variable)
+			for (x = 0; mask; x++, mask >>= 1) {
+				if ((mask & 1) && dispobj->var[x] == variable)
 					if (value != dispobj->var_value[x])
 					{
 						dispobj->var_value[x] = value;
@@ -362,7 +363,10 @@ LOCAL	BOOL SetTypeDispobj (DISPOBJP dispobj, INT id, INT type)
 
 LOCAL	BOOL SetVarDispobj (DISPOBJP dispobj, INT id, UINT var, BOOL reactive)
 {
+	if (id < 0 || id >= MAXPOS) return FALSE;
 	dispobj->var[id] = var;
+	if (var) dispobj->var_mask |= 1U << id;
+	else dispobj->var_mask &= ~(1U << id);
 
 	if (reactive && (var > 0 && var < MAXSYSVARS))
 		add_rcv (var, (RTMCLASSP) dispobj);
@@ -391,12 +395,12 @@ LOCAL	BOOL SetRotDispobj (DISPOBJP dispobj, POS_3DP rotation)
 LOCAL VOID StartDispobj (DISPOBJP dispobj)
 {
 	REG WORD			x;	
-	REG UINT			var;
 	REG LONG			val;
+	UWORD				mask = dispobj->var_mask;
 	
-	for (x = 0; x < MAXPOS; x++)
+	for (x = 0; mask; x++, mask >>= 1)
 	{
-		if (dispobj->var[x] > 0)
+		if (mask & 1)
 		{
 			/* Update VAR value */
 			if (dispobj->text[x])

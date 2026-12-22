@@ -475,6 +475,7 @@ static void mk_note_service (void)
 	short i;
 	unsigned long due = 0;
 	Boolean pending = FALSE;
+	if (!mk_note_count || mk_note_due > (unsigned long) mk_time) return;
 	for (i = 0; i < MK_NOTE_OFFS; i++)
 	{
 		MKNOTE *note = &mk_notes[i];

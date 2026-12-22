@@ -8,6 +8,8 @@ static short test_giaccess (short value, short reg);
 #define Dosound(sound) test_dosound ((void *)(sound))
 #define Giaccess(value, reg) test_giaccess ((short)(value), (short)(reg))
 #define MidiGetTime test_midi_time
+#define MidiTask test_tra_midi_task
+#define update_var test_tra_update_var
 #include "../src/tra.c"
 
 static STATUS state;
@@ -16,6 +18,22 @@ static LONG now;
 static unsigned char psg[16];
 static unsigned short periods[16];
 static int clicks;
+static int record_updates;
+static LONG last_record;
+
+MidiEvPtr test_tra_midi_task (MkTaskPtr proc, LONG date, SHORT ref, LONG a1, LONG a2, LONG a3)
+{
+	return (MidiEvPtr)1;
+}
+
+VOID test_tra_update_var (RTMCLASSP module, UWORD variable, LONG value, BOOL resend)
+{
+	if (variable == VAR_RECORD)
+	{
+		record_updates++;
+		last_record = value;
+	}
+}
 
 long test_midi_time (void)
 {
@@ -54,8 +72,14 @@ static void service_at (LONG time)
 int test_tra (FILE *out)
 {
 	int failures = 0;
+	WINDOW window = {0};
+	MSG_SET_VAR msg = {0};
 
 	module.status = &state;
+	module.window = &window;
+	module.special = 1;
+	tra_module = &module;
+	modulep[1] = &module;
 	state.play = TRUE;
 	state.click = TRUE;
 	psg[PSG_APITCHLOW] = 0x11;
@@ -134,6 +158,38 @@ int test_tra (FILE *out)
 		fputs ("FAIL click while stopped or disabled\n", out);
 		failures++;
 	}
+
+	state.play = TRUE;
+	state.punch_in = TRUE;
+	state.leftloc = 0;
+	state.rightloc = 1000;
+	state.posit = 125;
+	state.record = FALSE;
+	record_updates = 0;
+	play_task_tra (0, 1, state.play_generation, 0, 0);
+	if (record_updates != 1 || !last_record || !state.record)
+	{
+		fputs ("FAIL TRA punch-in starts recording once\n", out);
+		failures++;
+	}
+	play_task_tra (0, 1, state.play_generation, 0, 0);
+	if (record_updates != 1)
+	{
+		fputs ("FAIL TRA punch-in repeats recording while already active\n", out);
+		failures++;
+	}
+	msg.variable = VAR_RECORD;
+	msg.value = FALSE;
+	message (&module, SET_VAR, &msg);
+	if (state.record)
+	{
+		fputs ("FAIL TRA tracks external recording changes\n", out);
+		failures++;
+	}
+	state.punch_in = FALSE;
+	state.play = FALSE;
+	modulep[1] = NULL;
+	tra_module = NULL;
 
 	return failures;
 }

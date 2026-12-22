@@ -407,7 +407,7 @@ PRIVATE VOID dsetup (WINDOWP refwindow)
 	WINDOWP		window;
 	WORD			ret;
 	
-	window = search_window (CLASS_DIALOG, SRCH_CLOSED, CLASS_A3D);
+	window = search_window_object (CLASS_DIALOG, SRCH_ANY, a3d_setup);
 	
 	if (window == NULL)
 	{
@@ -429,8 +429,11 @@ PRIVATE VOID dsetup (WINDOWP refwindow)
 			undo_state (window->object, A3DHELP, DISABLED);
 		} /* if */
 		else
-			window->opened = 1;
-			
+		{
+			top_window (window);
+			return;
+		}
+
 		if (! open_window (window)) hndl_alert (ERR_NOOPEN);
 	
 	} /* if */
@@ -438,6 +441,7 @@ PRIVATE VOID dsetup (WINDOWP refwindow)
 
 PRIVATE RTMCLASSP define_setup (WINDOWP window, RTMCLASSP refmodule)
 {
+	static RTMCLASS setup_module;
 	RTMCLASSP module = NULL;
 
 	if (window != NULL)
@@ -446,7 +450,7 @@ PRIVATE RTMCLASSP define_setup (WINDOWP window, RTMCLASSP refmodule)
 		window->key      = wi_key_obj;
 		window->showinfo = info_mod;
 		window->showhelp = showhelp_obj;
-		module = create_module(module_name, instance_count);
+		module = &setup_module;
 		/* Informationen kopieren */
 		mem_move (module, refmodule, (UWORD)sizeof (RTMCLASS));
 		module->object_type	= MODULE_OTHER;

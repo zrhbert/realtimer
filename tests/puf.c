@@ -1,4 +1,8 @@
+#include "../src/import.h"
+#undef wind_get
+#define wind_get(a,b,c,d,e,f) test_puf_wind_get(a,b,c,d,e,f)
 #define mem_avail test_puf_mem_avail
+#define mem_alloc test_puf_mem_alloc
 #define mem_free test_puf_mem_free
 #define daktstatus test_puf_daktstatus
 #define set_daktstat test_puf_set_daktstat
@@ -9,26 +13,38 @@
 #define redraw_window test_puf_redraw_window
 #define set_sliders test_puf_set_sliders
 #define clr_scroll test_puf_clr_scroll
+#define clr_area test_puf_clr_area
 #define v_gtext test_puf_v_gtext
 #define v_pline test_puf_v_pline
 #define SetTextDispobjValue test_puf_set_text_value
+VOID test_puf_v_gtext (WORD handle, WORD x, WORD y, const char *text);
+VOID test_puf_v_pline (WORD handle, WORD count, WORD *xy);
+WORD test_puf_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h);
 #include "../src/puf.c"
+#undef mem_alloc
 #undef redraw_window
 #undef set_sliders
 #undef clr_scroll
+#undef clr_area
 #undef v_gtext
 #undef v_pline
+#undef wind_get
 #undef SetTextDispobjValue
 
 extern VOID redraw_window (WINDOWP window, CONST RECT *area);
 extern VOID set_sliders (WINDOWP window, WORD which, WORD mode);
 extern VOID clr_scroll (WINDOWP window);
+extern VOID clr_area (CONST RECT *area);
 extern VOID v_gtext (WORD handle, WORD x, WORD y, const char *text);
 extern VOID v_pline (WORD handle, WORD count, WORD *xy);
 extern BOOL SetTextDispobjValue (DISPOBJP object, LONG value);
+extern VOID *mem_alloc (LONG size);
 
 static int capture_redraws, render_redraws, redraw_count;
 static int text_draws, cursor_draws;
+static int ruler_draws, zoom_draws;
+static int cursor_x = -1, cursor_rects, cursor_rect_index, cursor_gets;
+static RECT cursor_visible[2];
 
 BOOL test_puf_set_text_value (DISPOBJP object, LONG value)
 {
@@ -41,14 +57,29 @@ VOID test_puf_v_gtext (WORD handle, WORD x, WORD y, const char *text)
 {
 	if (capture_redraws && strlen (text) == 6 && strchr ("XYZV", text[0]))
 		text_draws++;
+	if (capture_redraws && strlen (text) == 9 && text[2] == ':' && text[5] == '.')
+		ruler_draws++;
+	if (capture_redraws && strncmp (text, "+/-", 3) == 0) zoom_draws++;
 	v_gtext (handle, x, y, text);
 }
 
 VOID test_puf_v_pline (WORD handle, WORD count, WORD *xy)
 {
-	if (capture_redraws && count == 2 && xy[0] == xy[2] && xy[1] != xy[3])
+	if (capture_redraws && count == 2 && xy[0] == xy[2] && xy[1] != xy[3] &&
+	    (cursor_x < 0 || xy[0] == cursor_x))
 		cursor_draws++;
 	v_pline (handle, count, xy);
+}
+
+WORD test_puf_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h)
+{
+	RECT rect = {0, 0, 0, 0};
+	if (!cursor_rects) return mt_wind_get (handle, field, x, y, w, h, aes_global);
+	cursor_gets++;
+	if (field == WF_FIRSTXYWH) cursor_rect_index = 0;
+	if (cursor_rect_index < cursor_rects) rect = cursor_visible[cursor_rect_index++];
+	*x = rect.x; *y = rect.y; *w = rect.w; *h = rect.h;
+	return 1;
 }
 
 static STATUS state;
@@ -59,6 +90,7 @@ static WINDOW window;
 static PUFEVENT head, events[5];
 static LONG output_variables[MAXSYSVARS];
 static int resets, freed_buffers, freed_locator, destroyed;
+static int fail_allocations, allocation_attempts;
 static RECT redraws[16];
 static int clear_count, cube_draws, cube_full_draws, cube_incremental_draws;
 static VOID (*original_cube_draw) (DISPOBJP);
@@ -75,6 +107,12 @@ VOID test_puf_clr_scroll (WINDOWP window)
 {
 	if (capture_redraws) clear_count++;
 	clr_scroll (window);
+}
+
+VOID test_puf_clr_area (CONST RECT *area)
+{
+	if (capture_redraws) clear_count++;
+	clr_area (area);
 }
 
 VOID test_puf_redraw_window (WINDOWP window, CONST RECT *area)
@@ -135,6 +173,12 @@ LONG test_puf_output_value (UWORD variable)
 LONG test_puf_mem_avail (VOID)
 {
 	return 1000;
+}
+
+VOID *test_puf_mem_alloc (LONG size)
+{
+	if (fail_allocations && allocation_attempts++ < 64) return NULL;
+	return mem_alloc (size);
 }
 
 VOID test_puf_mem_free (VOID *ptr)
@@ -362,16 +406,16 @@ int test_puf_timeline_render (FILE *out)
 	capture_redraws = TRUE;
 	redraw_count = 0;
 	timeline_update (&display_window, &display);
-	if (redraw_count != 1 || redraws[0].x < display_window.scroll.x + PUF_FIXED_WIDTH)
+	if (redraw_count)
 	{
-		fputs ("FAIL PUF unchanged values avoid fixed display redraw\n", out);
+		fputs ("FAIL PUF unchanged values avoid any redraw\n", out);
 		failures++;
 	}
 	samples[1].koor[0].volume = 12;
 	redraw_count = 0;
 	text_draws = 0;
 	timeline_update (&display_window, &display);
-	if (redraw_count != 1 || text_draws != 1)
+	if (redraw_count || text_draws != 1)
 	{
 		fputs ("FAIL PUF volume-only redraw\n", out);
 		failures++;
@@ -381,8 +425,8 @@ int test_puf_timeline_render (FILE *out)
 	text_draws = 0;
 	clear_count = cube_draws = cube_full_draws = cube_incremental_draws = 0;
 	timeline_update (&display_window, &display);
-	if (redraw_count != 2 || redraws[0].x != cube_x || text_draws != 1 ||
-	    clear_count != 1 || cube_draws != 1 || cube_full_draws != 0 ||
+	if (redraw_count != 1 || redraws[0].x != cube_x || text_draws != 1 ||
+	    clear_count != 0 || cube_draws != 1 || cube_full_draws != 0 ||
 	    cube_incremental_draws != 1)
 	{
 		fprintf (out, "FAIL PUF coordinate-only redraw (%d %d %d %d %d %d)\n",
@@ -437,7 +481,7 @@ int test_puf_timeline_render (FILE *out)
 	redraw_count = 0;
 	text_draws = 0;
 	timeline_update (&display_window, &display);
-	if (redraw_count != 2 || redraws[0].x != cube_x || text_draws != 2)
+	if (redraw_count != 1 || redraws[0].x != cube_x || text_draws != 2)
 	{
 		fprintf (out, "FAIL PUF stop redraw includes full value text and incremental cube (%d %d %d)\n",
 		         redraw_count, text_draws, redraws[0].x);
@@ -454,7 +498,7 @@ int test_puf_timeline_render (FILE *out)
 	redraw_count = 0;
 	text_draws = 0;
 	timeline_update (&display_window, &display);
-	if (redraw_count != 2 || redraws[0].x != cube_x || text_draws != 2)
+	if (redraw_count != 1 || redraws[0].x != cube_x || text_draws != 2)
 	{
 		fprintf (out, "FAIL PUF restart redraw includes full value text and incremental cube (%d %d %d)\n",
 		         redraw_count, text_draws, redraws[0].x);
@@ -487,6 +531,72 @@ int test_puf_timeline_render (FILE *out)
 	{
 		fputs ("FAIL PUF partial text redraw clips or leaves old pixels\n", out);
 		failures++;
+	}
+	{
+		RECT area = display_window.scroll;
+		area.x += PUF_FIXED_WIDTH + 80;
+		area.w = 12;
+		area.h = PUF_HEADER_HEIGHT;
+		capture_redraws = TRUE;
+		ruler_draws = zoom_draws = 0;
+		set_clip (TRUE, &area);
+		wi_draw_mod (&display_window);
+		if (ruler_draws || zoom_draws)
+		{
+			fprintf (out, "FAIL PUF partial ruler redraw formats invisible labels (%d %d)\n",
+			         ruler_draws, zoom_draws);
+			failures++;
+		}
+		capture_redraws = FALSE;
+	}
+	{
+		RECT area, visible;
+		WORD handle = 7, field, iterations = 0;
+		display_window.opened = 1;
+		display_window.handle = handle;
+		display.posit = 2 * QUANT;
+		display.timeline_cursor_drawn = 2;
+		display.timeline_cursor_valid = TRUE;
+		display.timeline_selected = FALSE;
+		capture_redraws = TRUE;
+		cursor_x = display_window.scroll.x + PUF_FIXED_WIDTH + 2 * display.timeline_zoom;
+		cursor_rects = 2;
+		cursor_gets = cursor_draws = 0;
+		cursor_visible[0] = display_window.scroll;
+		cursor_visible[0].h = 100;
+		cursor_visible[1] = display_window.scroll;
+		cursor_visible[1].y += 100;
+		cursor_visible[1].h -= 100;
+		area = display_window.scroll;
+		/* An AES redraw owns the iterator; PUF must not restart it. */
+		for (field = WF_FIRSTXYWH; ; field = WF_NEXTXYWH)
+		{
+			test_puf_wind_get (handle, field, &visible.x, &visible.y, &visible.w, &visible.h);
+			if (visible.w <= 0 || visible.h <= 0) break;
+			if (rc_intersect (&area, &visible))
+			{
+				set_clip (TRUE, &visible);
+				wi_draw_mod (&display_window);
+				iterations++;
+			}
+		}
+		if (iterations != 2 || cursor_gets != 3 || cursor_draws != 2)
+		{
+			fprintf (out, "FAIL PUF partial redraw preserves AES rectangles and cursor (%d %d %d)\n",
+			         iterations, cursor_gets, cursor_draws);
+			failures++;
+		}
+		cursor_gets = cursor_draws = 0;
+		timeline_cursor (&display_window, &display, 2, NULL);
+		if (cursor_gets != 3 || cursor_draws != 2)
+		{
+			fprintf (out, "FAIL PUF standalone cursor visits all AES rectangles (%d %d)\n",
+			         cursor_gets, cursor_draws);
+			failures++;
+		}
+		cursor_rects = 0;
+		cursor_x = -1;
+		display_window.opened = 0;
 	}
 	display_window.doc.x = 20;
 	capture_redraws = TRUE;
@@ -862,7 +972,20 @@ int test_puf (FILE *out)
 	}
 
 	mem_set (&state, 0, (UWORD)sizeof (state));
-	init_events (&module);
+	fail_allocations = TRUE;
+	allocation_attempts = 0;
+	if (init_events (&module) || state.header || state.max_events)
+	{
+		fputs ("FAIL PUF stops when no event buffer can be allocated\n", out);
+		failures++;
+	}
+	fail_allocations = FALSE;
+	freed_buffers = freed_locator = 0;
+	if (!init_events (&module))
+	{
+		fputs ("FAIL PUF event buffer initialization\n", out);
+		failures++;
+	}
 	if (timeline_index (-1, state.max_events) != 0 ||
 	    timeline_index (0, state.max_events) != 0 ||
 	    timeline_index (1, state.max_events) != 1 ||

@@ -93,6 +93,45 @@ int test_global (FILE *out)
 	WORD i, selected;
 	int failures = 0;
 
+	{
+		OBJECT menu[6] = {0};
+		MKINFO key = {0};
+		WORD title, item;
+		menu[ROOT].ob_tail = THEACTIVE;
+		menu[THEACTIVE].ob_head = 4;
+		menu[THEFIRST].ob_next = THEACTIVE;
+		menu[4].ob_head = 5;
+		menu[5].ob_type = G_STRING;
+		menu[5].ob_next = 4;
+		menu[5].ob_spec.free_string = "  CMO \007Y ";
+		key.alt = TRUE;
+		key.scan_code = 0x15; key.kreturn = 0x1500;
+		if (!is_menu_key (menu, &key, &title, &item) || title != THEFIRST || item != 5)
+		{
+			fputs ("FAIL US-layout Alt+Y menu shortcut\n", out);
+			failures++;
+		}
+		key.scan_code = 0x2c; key.kreturn = 0x2c00;
+		if (!is_menu_key (menu, &key, &title, &item) || item != 5)
+		{
+			fputs ("FAIL German-layout Alt+Y menu shortcut\n", out);
+			failures++;
+		}
+		menu[5].ob_spec.free_string = "  Test \007Z ";
+		key.scan_code = 0x2c; key.kreturn = 0x2c00;
+		if (!is_menu_key (menu, &key, &title, &item) || item != 5)
+		{
+			fputs ("FAIL US-layout Alt+Z menu shortcut\n", out);
+			failures++;
+		}
+		key.scan_code = 0x15; key.kreturn = 0x1500;
+		if (!is_menu_key (menu, &key, &title, &item) || item != 5)
+		{
+			fputs ("FAIL German-layout Alt+Z menu shortcut\n", out);
+			failures++;
+		}
+	}
+
 	if (appl_init () < 0)
 	{
 		fputs ("FAIL initializing AES for popup test\n", out);

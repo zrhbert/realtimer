@@ -1321,6 +1321,9 @@ GLOBAL BOOLEAN is_menu_key (OBJECT *menu, MKINFO *mk, WORD *title, WORD *item)
                 case ALT_CHAR   : if (mk->alt)          /* Alternate-Zeichen */
                                     if (func != 0)
                                       key = func_keys [func - 1 + 3 * MAX_FUNC];
+                                    else if ((toupper (c) == 'Y' && mk->scan_code == 0x15) ||
+                                             (toupper (c) == 'Z' && mk->scan_code == 0x2c))
+                                      key = mk->kreturn;
                                     else
                                       key = alt_keys [c - SP];
                                   break;

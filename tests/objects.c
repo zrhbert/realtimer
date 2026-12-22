@@ -48,6 +48,14 @@ static int alert_choice, setup_alerts;
 static char action_text[16] = "1";
 static char setup_alert_text[128];
 static SETUP *action_edited;
+static WORD opened_modules, opened_gmi;
+
+static BOOLEAN test_open_module (WORD icon)
+{
+	opened_modules++;
+	if (icon == CLASS_GMI) opened_gmi++;
+	return TRUE;
+}
 
 VOID test_setup_daktstatus (const BYTE *title, const BYTE *text) {}
 VOID test_setup_set_daktstat (WORD percent) {}
@@ -564,5 +572,96 @@ int test_setup_files (FILE *out)
 	remove ("SETREP.TST");
 	remove ("SETREP.TMP");
 	remove ("SETREP.BAK");
+	return failures;
+}
+
+int test_setup_positions (FILE *out)
+{
+	RTMCLASS owner = {0}, clone = {0};
+	EDIT active = {0}, editing = {0};
+	SETUP settings = {0};
+	WINDOW main_window = {0}, dialog = {0};
+	OBJECT controls[1] = {0};
+	RTMCLASSP modules[2] = {&owner, &clone}, *old_modules = rtmmodules;
+	WORD old_max = max_rtmmodules;
+	int failures = 0;
+	remove ("SETD_1.INF");
+	remove ("SETD_1.SIF");
+	active.setup = editing.setup = &settings;
+	owner.actual = clone.actual = &active;
+	owner.edited = clone.edited = &editing;
+	owner.get_dbox = clone.get_dbox = action_get_dbox;
+	owner.set_dbox = clone.set_dbox = action_set_dbox;
+	strcpy (owner.info_name, "SETD_1.INF");
+	strcpy (clone.info_name, "SETD_1.INF");
+	strcpy (owner.file_name, "DEFAULT.TST");
+	strcpy (clone.file_name, "DEFAULT.TST");
+	main_window.scroll = (RECT){10, 20, 200, 100};
+	main_window.work = main_window.scroll;
+	main_window.module = &owner;
+	owner.window = &main_window;
+	dialog.class = CLASS_DIALOG;
+	dialog.flags = WI_MODELESS;
+	dialog.scroll = (RECT){100, 120, 180, 80};
+	dialog.work = (RECT){95, 110, 190, 90};
+	dialog.object = controls;
+	dialog.module = &clone;
+	clone.window = &dialog;
+	rtmmodules = modules;
+	max_rtmmodules = 2;
+	save_infos_obj ();
+	rtmmodules = old_modules;
+	max_rtmmodules = old_max;
+	save_setup_dialog_position (&dialog);
+	dialog.scroll.x = 200; dialog.scroll.y = 220;
+	dialog.work.x = 195; dialog.work.y = 210;
+	load_setup_dialog_position (&dialog);
+	if (dialog.scroll.x != 100 || dialog.scroll.y != 120 ||
+	    dialog.work.x != 95 || dialog.work.y != 110)
+	{
+		fputs ("FAIL setup dialog restores its independent position\n", out);
+		failures++;
+	}
+	{
+		STR128 setup_name;
+		LONG setup_nr;
+		RECT position;
+		BOOL opened;
+		if (!load_info_obj ("SETD_1.INF", setup_name, &setup_nr, &position, &opened) ||
+		    position.x != 10 || position.y != 20)
+		{
+			fputs ("FAIL setup dialog clone overwrites its main window position\n", out);
+			failures++;
+		}
+	}
+	remove ("SETD_1.INF");
+	remove ("SETD_1.SIF");
+	return failures;
+}
+
+int test_saved_window_limit (FILE *out)
+{
+	RTMCLASS modules[9] = {0};
+	RTMCLASSP pointers[9], *old_modules = rtmmodules;
+	WORD old_max = max_rtmmodules, i;
+	int failures = 0;
+	for (i = 0; i < 9; i++)
+	{
+		pointers[i] = &modules[i];
+		modules[i].start_open = TRUE;
+		modules[i].class_number = i == 4 ? CLASS_GMI : CLASS_A3D;
+		modules[i].icon_number = modules[i].class_number;
+		modules[i].open = test_open_module;
+	}
+	opened_modules = opened_gmi = 0;
+	rtmmodules = pointers;
+	max_rtmmodules = 9;
+	if (open_module_windows () || opened_modules != 8 || opened_gmi)
+	{
+		fputs ("FAIL saved windows defer GEN-Mini when GEM has only eight slots\n", out);
+		failures++;
+	}
+	rtmmodules = old_modules;
+	max_rtmmodules = old_max;
 	return failures;
 }

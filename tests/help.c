@@ -43,6 +43,25 @@ int test_help (FILE *out)
 	AKTSTATUS *status;
 	int failures = 0;
 
+	begin_init_progress (4);
+	if (progress_percent (0) != 0 || progress_percent (100) != 25 ||
+	    progress_module_event ("Initialisierung VAR", "Start") != 1 ||
+	    progress_module_event ("Initialisierung VAR", "Ende") != 2 ||
+	    progress_percent (0) != 25 || progress_percent (50) != 37 ||
+	    progress_module_event ("Initialisierung VAR", "Ende") != 2 ||
+	    progress_percent (0) != 25)
+	{
+		fputs ("FAIL aggregate initialization progress and duplicate completion\n", out);
+		failures++;
+	}
+	progress_module_event ("Initialisierung GMI", "Ende");
+	if (progress_percent (0) != 50)
+	{
+		fputs ("FAIL initialization module without a separate start\n", out);
+		failures++;
+	}
+	progress_active = FALSE;
+
 	status = malloc (sizeof (*status));
 	if (!status)
 	{

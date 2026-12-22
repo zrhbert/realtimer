@@ -289,8 +289,8 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 						/* Beschleunigung fr diesen Kanal setzen */
 						status->status[variable-VAR_MTR_ACC0].speed_koeff = (WORD)value; 
 					else if ((variable >= VAR_MTR_ON0) && (variable < VAR_MTR_ON0 + MAXSIGNALS))
-						/* Pause fr diesen Kanal setzen */
-						status->status[variable-VAR_MTR_ON0].pause = (WORD)value; 
+						/* The public variable is ON; pause is its inverse. */
+						status->status[variable-VAR_MTR_ON0].pause = !(WORD)value;
 					else if ((variable >= VAR_LFA_MTR_POS0) && (variable < VAR_LFA_MTR_POS0 + MAXSIGNALS))
 						/* Positions-Offset fr diesen Kanal setzen */
 						status->status[variable-VAR_LFA_MTR_POS0].pos_offset = (WORD)value; 

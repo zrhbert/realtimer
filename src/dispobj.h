@@ -306,6 +306,7 @@ typedef struct dispobj
 	INT		type[MAXPOS];					/* Universelle Typenmerker */
 	CHAR		*text[MAXPOS];					/* Universelle Textmerker */
 	UINT		var[MAXPOS];					/* Zu Åberwachenden VAR's*/
+	UWORD		var_mask;						/* Active variable slots */
 	LONG		var_value[MAXPOS];			/* Gespeicherter VAR-Wert */
 	LONG		uni[MAXUNI];					/* Universelle Merker */
 	BOOLEAN	new;								/* Neuzeichnen nîtig */

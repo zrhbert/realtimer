@@ -64,8 +64,9 @@ def _find_sdk():
     return env if os.path.isdir(env) else ""
 
 DEFAULT_SDK = _find_sdk()
-TT_TOS = os.path.expanduser(
+EMUTOS_14 = os.path.expanduser(
     "~/Documents/Development/Hatari/ROM/EMUTOS/emutos-1024k-1.4/etos1024k.img")
+TT_TOS = EMUTOS_14
 
 # --------------------------------------------------------------------------
 # Atari ST keyboard scancodes (positional, US layout as used by etos*us.img)
@@ -142,7 +143,7 @@ class Session:
 
     def hatari_args(self):
         a = self.args
-        tos = a.tos or (TT_TOS if a.machine == "tt" else os.path.join(a.sdk, "hatari", "etos512us.img"))
+        tos = a.tos or EMUTOS_14
         cmd = [self.hatari_binary(), "--tos", tos, "--confirm-quit", "no", "--sound", "off",
                "--vdi", "no",      # a saved user config may enable a VDI screen; keep runs deterministic
                "--fast-forward", "yes" if a.fast else "no",
@@ -160,7 +161,8 @@ class Session:
             cmd += ["--parse", os.path.join(a.sdk, "hatari", "db.ini")]
         cmd += self.midi_args()
         cmd += shlex.split(a.hatari_opts) if a.hatari_opts else []
-        cmd.append(os.path.join(WORKSPACE, a.prg))
+        if a.prg:
+            cmd.append(os.path.join(WORKSPACE, a.prg))
         return cmd
 
     def midi_args(self):
@@ -403,7 +405,7 @@ def main():
     ap.add_argument("--prg", default="realtim5.prg", help="program to auto-start, relative to the workspace")
     ap.add_argument("--sdk", default=DEFAULT_SDK, help="Atari ST dev SDK directory (Hatari, EmuTOS, db.ini)")
     ap.add_argument("--hatari", help="Hatari executable (default: the SDK's Hatari.app)")
-    ap.add_argument("--tos", help="TOS image (default: SDK etos512us.img, or the TT EmuTOS for --machine tt)")
+    ap.add_argument("--tos", help="TOS image (default: EmuTOS 1.4 1024k for ST and TT)")
     ap.add_argument("--machine", choices=["st", "tt"], default="st")
     ap.add_argument("--color", action="store_true", help="colour mode instead of mono")
     ap.add_argument("--zoom", type=float, help="Hatari window zoom factor")

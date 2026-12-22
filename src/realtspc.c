@@ -101,6 +101,9 @@ LOCAL WORD     edit_inx;        /* Index Passwort für edit_noecho */
 LOCAL BYTE     password [MAX_PASSWORD + 1];
 LOCAL BYTE     user [MAX_PASSWORD + 1];
 LOCAL WORD     log_count;			/* Anzahl der Login Versuche */
+LOCAL BOOLEAN progress_active, progress_module_active;
+LOCAL WORD progress_total, progress_done;
+LOCAL STRING progress_module;
 
 /****** FUNCTIONS ************************************************************/
 LOCAL VOID time_strings (STRING hours, STRING minutes, STRING seconds, STRING milli, LONG time);
@@ -459,6 +462,53 @@ GLOBAL VOID AddEdge (POLY_P poly, WORD from, WORD to, WORD style, WORD begin, WO
 
 /***Akt-Status-Window **********************************************************/
 
+GLOBAL VOID begin_init_progress (WORD total)
+{
+	progress_active = total > 0;
+	progress_total = total;
+	progress_done = 0;
+	progress_module_active = FALSE;
+	progress_module[0] = 0;
+}
+
+PRIVATE WORD progress_percent (WORD percent)
+{
+	if (percent < 0) percent = 0;
+	if (percent > 100) percent = 100;
+	if (!progress_active || !progress_total) return percent;
+	return (WORD)((LONG)progress_done * 100 / progress_total +
+	              (LONG)percent / progress_total);
+}
+
+PRIVATE WORD progress_module_event (const BYTE *title, const BYTE *text)
+{
+	if (!progress_active || strncmp ((const char *)title, "Initialisierung ", 16) != 0)
+		return 0;
+	if (strcmp ((const char *)text, "Start") == 0)
+	{
+		progress_module_active = TRUE;
+		snprintf (progress_module, sizeof (progress_module), "%s", title);
+		return 1;
+	}
+	if (strcmp ((const char *)text, "Ende") == 0)
+	{
+		if (progress_module_active || strcmp (progress_module, (const char *)title) != 0)
+			if (progress_done < progress_total) progress_done++;
+		progress_module_active = FALSE;
+		snprintf (progress_module, sizeof (progress_module), "%s", title);
+		return 2;
+	}
+	return 0;
+}
+
+GLOBAL VOID finish_init_progress (VOID)
+{
+	progress_active = FALSE;
+	progress_done = progress_total;
+	set_daktstat (100);
+	close_daktstat ();
+}
+
 GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 {
 	/* Fenster zum Anzeigen des aktuellen Status */
@@ -467,6 +517,7 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 	STRING	s; 
 	static	STRING stitle;
 	AKTSTATUS	*status;
+	WORD phase = progress_module_event (title, text);
 	window = search_window (CLASS_DIALOG, SRCH_ANY, 100+AKTSTAT);
 	
 	/* Leerstellen an Titel anfügen */
@@ -490,20 +541,26 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 			window->milli		= 0;
 		} /* if */
 		else
+		{
 			wind_set_str (window->handle, WF_NAME, stitle); /* Name setzen */
+			window->milli = 0;
+		}
 
-		/* Alten Status freigeben statt ihn zu verlieren (Leck) */
-		if (window->special) mem_free ((VOID*)window->special);
-		window->special = (LONG)mem_alloc (sizeof (AKTSTATUS));
+		if (!window->special || !progress_active)
+		{
+			if (window->special) mem_free ((VOID*)window->special);
+			window->special = (LONG)mem_alloc (sizeof (AKTSTATUS));
+			status = (AKTSTATUS*) window->special;
+			if (!status) { hndl_alert (ERR_NOMEMORY); return; }
+			mem_set ((VOID*)status, 0, (UWORD)sizeof (AKTSTATUS));
+			status->start_time = clock();
+		}
 		status = (AKTSTATUS*) window->special;
-		mem_set ((VOID*)status, 0, (UWORD)sizeof (AKTSTATUS));
 		status->close		= 0;
-		status->start_time= clock();
-		status->time		= 0;
-		status->percent	= 0;
+		if (!progress_active) status->time = status->percent = 0;
 		snprintf (s, sizeof(s), "%s", text);
 		set_ptext (aktstat, AKTTEXT, s);
-		set_daktstat (0);
+		if (!progress_active || phase) set_daktstat (0);
 				
 		if (! open_dialog (100+AKTSTAT)) hndl_alert (ERR_NOOPEN);
 		
@@ -515,7 +572,7 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 			storniert, deshalb bleibt das Fenster waehrend des Starts
 			durchgehend stehen und verschwindet erst nach dem letzten
 			Modul - auch bei spaeter, einzeln erzeugten Instanzen. */
-		if (strcmp ((const char *)text, "Ende") == 0)
+		if (!progress_active && strcmp ((const char *)text, "Ende") == 0)
 			close_daktstat ();
 	} /* if */
 } /* daktstatus */
@@ -533,6 +590,7 @@ GLOBAL VOID set_daktstat	(WORD percent)
 	if (!window || !window->special) return;
 
 	status = (AKTSTATUS*) window->special;
+	percent = progress_percent (percent);
 	start_time			= status->start_time;
 	elapsed_time		= status->time;
 	elapsed_percent	= status->percent;
@@ -605,6 +663,7 @@ GLOBAL VOID close_daktstat(VOID)
 	AKTSTATUS	*status;
 	BOOLEAN	immediate = FALSE;
 
+	if (progress_active) return;
 	window = search_window (CLASS_DIALOG, SRCH_OPENED, 100+AKTSTAT);
 
 	if (window)
@@ -622,6 +681,17 @@ GLOBAL VOID close_daktstat(VOID)
 		} /* else */
 	} /* if */
 } /* close_daktstat */
+
+GLOBAL VOID close_daktstat_now (VOID)
+{
+	WINDOWP window = search_window (CLASS_DIALOG, SRCH_OPENED, 100+AKTSTAT);
+	AKTSTATUS *status;
+	if (!window) return;
+	status = (AKTSTATUS *)window->special;
+	close_window (window);
+	window->special = 0;
+	if (status) mem_free (status);
+}
 /*****************************************************************************/
 LOCAL VOID get_zahl (LONG *number)
 {

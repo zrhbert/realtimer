@@ -108,7 +108,10 @@ KOO and PUF use native-font text display objects with dirty-value updates.
 PUF supplies explicit buffer values rather than KOO's variables, and its
 objects clear padded cells so changed text does not redraw the window. During
 playback the cursor uses XOR; only recording or a page change redraws a
-timeline strip.
+timeline strip. Recording at the same position does not repaint it. AES
+redraws preserve the outer window-rectangle iterator so overlapping windows
+cannot leave exposed portions of PUF stale. Partial redraws format only ruler
+labels that intersect the exposed area.
 In the PUF setup, Anzeige 0–8 hides or shows individual signal tracks; hidden
 tracks are omitted from the display and from track-range deletion; ruler
 selection still applies to all signals. The x/y/z/v
@@ -221,7 +224,8 @@ Key names are the ST key cap names: letters, digits, `F1`..`F10`,
 `Undo`, `Help`, `Up`/`Down`/`Left`/`Right`, `kp0`..`kp9`, `kpenter`, and
 the modifiers `shift`, `ctrl`, `alt`. A bare number is taken as a raw ST
 scancode (`key 28` is Return). Positions follow the US layout of the
-bundled `etos512us.img`.
+bundled `etos512us.img`. The default for both ST and TT is now the local
+EmuTOS 1.4 1024k image; use `--tos` to override it.
 
 ### Driving the transport
 
@@ -236,6 +240,9 @@ The transport's **C** shortcut toggles the Atari speaker click. It sounds
 while playing at 120 BPM in 4/4, with a higher first beat. The click uses
 the system PSG sound sequence, so it can interrupt other PSG sounds. Modal
 dialogs that stop timer events pause the click; missed beats are not replayed.
+
+Setup dialogs remember their own positions separately from their module windows.
+Startup progress stays in one window and reports completion across modules.
 
 ### ED4 4D editor
 
@@ -363,7 +370,7 @@ reply arrives before it ends.
 CMO checks cover redraw coalescing, urgent redraws, and updates received
 while a redraw is in progress. Setup checks cover changed and unchanged
 fields, adjacent regions, button release, and layout-change fallback.
-The tests need Python 3, Hatari, and the SDK's ST EmuTOS image; set
+The tests need Python 3, Hatari, and the local EmuTOS 1.4 1024k image; set
 `ATARIST_TOOLS` if the SDK cannot be found automatically.
 
 The Makefile uses `/opt/cross-mint` when installed, otherwise the compiler in
@@ -381,6 +388,16 @@ with the TT build and test floating-point state across MIDI timer interrupts.
 for a 4200-VBL window, ~59 s, on an emulated TT at normal speed) with
 Hatari's cycle-exact CPU profiler, and prints the top functions by
 exclusive cycles (program, EmuTOS ROM and other-RAM shares separated).
+Use `--open a3d cmo` to include those module windows before measurement.
+Use `--nvdi` to clone the saved Hatari SCSI boot disk (which installs NVDI)
+and mount an isolated copy of the program and its saved GEN setup/window
+layout as G:. This matches the interactive Hatari configuration instead of
+forcing GEMDOS to C: or detaching SCSI, and does not lock the original disk
+while an interactive session is running. The copy cannot write to the checkout.
+Hatari explicitly autostarts `G:\REALTIM5.PRG`, avoiding the saved disk's
+unrelated `C:\REALTIM5.PRG` startup alert. A saved layout above the
+eight-window limit is acknowledged automatically before measurement.
 Results land in `build/bench-TAG.log` and `build/profile-TAG.txt`.
 Compare two runs by tag to judge an optimization. See the module
-docstring for the Hatari quirks the script works around.
+docstring for the Hatari quirks the script works around. Set
+`BENCH_VBL_WINDOW=1000` for a shorter roughly 14-second comparison.

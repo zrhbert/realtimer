@@ -3,6 +3,20 @@
 static POS_3D axis_points[12];
 static WORD axis_count;
 
+static int test_variable_mask (FILE *out)
+{
+	DISPOBJ object = {0};
+	if (!SetVarDispobj (&object, 0, 7, FALSE) || object.var_mask != 1 ||
+	    !SetVarDispobj (&object, 4, 9, FALSE) || object.var_mask != 17 ||
+	    !SetVarDispobj (&object, 0, 0, FALSE) || object.var_mask != 16 ||
+	    SetVarDispobj (&object, MAXPOS, 1, FALSE))
+	{
+		fputs ("FAIL display-object variable mask tracks active slots\n", out);
+		return 1;
+	}
+	return 0;
+}
+
 static VOID axis_project (DISPOBJP dispobj, POS_3DP point, POINT_2DP projected)
 {
 	if (axis_count < 12) axis_points[axis_count++] = *point;
@@ -693,6 +707,7 @@ int test_dispobj (FILE *out)
 	POINT_2D projected;
 	int i, failures = 0;
 
+	failures += test_variable_mask (out);
 	for (i = 0; i < 800; i++) xwin[i] = ywin[i] = 30000;
 	for (i = 0; i < 400; i++)
 	{

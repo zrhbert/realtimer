@@ -130,6 +130,8 @@ GLOBAL BOOLEAN init_modules (VOID)
 	rtmmrec = (RTMCLASSP)mem_alloc ((LONG)max_rtmmodules * sizeof (RTMCLASS));
 	mem_lset(rtmmrec, 0, (max_rtmmodules * sizeof (RTMCLASS)));
 
+	begin_init_progress (2 + (INCLUDE_RTM_OPT_MODULES ? 19 : 0) +
+	                     (INCLUDE_RTM_UNUSED_MODULES ? 1 : 0));
     if(&init_msh) ok &= init_msh ();		/* Initialisiere MSH */
 	
 	/* VAR als erstes Modul Initialisieren, wg. msg. */
@@ -201,7 +203,7 @@ GLOBAL BOOLEAN init_modules (VOID)
 		aktualisiert es waehrend seiner Initialisierung, aber nach dem
 		letzten Modul blieb es offen stehen. close_daktstat() laesst es
 		noch 300 ms stehen und schliesst dann ueber den Fenster-Timer. */
-	close_daktstat ();
+	finish_init_progress ();
 
 	return (ok);
 	

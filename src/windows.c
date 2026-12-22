@@ -269,6 +269,13 @@ GLOBAL WORD num_windows (WORD class, WORD mode, WINDOWP winds[])
   return (num);
 } /* num_windows */
 
+GLOBAL WORD gem_window_count (VOID)
+{
+	WORD count = num_windows (NIL, SRCH_OPENED, NULL);
+	if (search_window (class_desk, SRCH_OPENED, NIL)) count--;
+	return count;
+}
+
 /*****************************************************************************/
 
 GLOBAL WORD num_locked (VOID)
@@ -633,6 +640,7 @@ GLOBAL BOOLEAN open_window (WINDOWP window)
 
     if (window->opened == 0)
     {
+      load_setup_dialog_position (window);
       setup_dialog_snapshot (window);
       if (window->class != DESK)
       {
@@ -652,6 +660,8 @@ GLOBAL BOOLEAN open_window (WINDOWP window)
 
       if (window->class == DESK)
         wh = DESK;
+      else if (gem_window_count () >= MAX_GEMWIND)
+        wh = NO_HANDLE;
       else
         wh = wind_create (window->kind, desk.x, desk.y, desk.w, desk.h);
 
@@ -778,6 +788,9 @@ GLOBAL VOID close_window (WINDOWP window)
       if (window->opened > 0)                       /* Fenster offen? */
       {
         is_modal = (window->flags & WI_MODAL) != 0;
+        save_setup_dialog_position (window);
+        if (window->module && ((RTMCLASSP)window->module)->window == window)
+          ((RTMCLASSP)window->module)->start_open = FALSE;
 
         if (! acc_close && is_top (window)) edit_object (window, 0, EDEND);
 
@@ -866,6 +879,13 @@ GLOBAL BOOLEAN setup_dialogs_check (VOID)
   for (i = 0; i < top; i++)
     if (windows[i]->opened > 0 && !setup_dialog_close (windows[i])) return FALSE;
   return TRUE;
+}
+
+GLOBAL VOID save_setup_dialog_positions (VOID)
+{
+  WORD i;
+  for (i = 0; i < top; i++)
+    if (windows[i]->opened > 0) save_setup_dialog_position (windows[i]);
 }
 
 GLOBAL BOOLEAN close_all_checked (BOOLEAN delete, BOOLEAN close_desk)

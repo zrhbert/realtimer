@@ -42,7 +42,7 @@ def main():
         args = argparse.Namespace(
             prg=str(program), sdk=options.sdk, hatari=options.hatari,
             tos=options.tos, machine=options.machine, color=False, zoom=None, fast=True,
-            debugger=False,
+            debugger=False, midi_in="", midi_out="",
             hatari_opts=machine_opts,
             screenshot_dir=str(root), log=str(log),
             socket="/tmp/realtimer-test-%d.sock" % os.getpid(),

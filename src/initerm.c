@@ -258,6 +258,7 @@ GLOBAL BOOLEAN init_initerm (INT argc, BYTE *argv[])
   BYTE    ext [4];
   BYTE    sep [2];
 	REG RTMCLASSP module;
+	BOOLEAN windows_ok = TRUE;
   
   ok    = TRUE;
   
@@ -367,11 +368,13 @@ GLOBAL BOOLEAN init_initerm (INT argc, BYTE *argv[])
       } /* if */
 
 #if INCLUDE_RTM_BASE_MODULES
-		open_module_windows ();
+		windows_ok = open_module_windows ();
 #endif /* INCLUDE_RTM_BASE_MODULES */
 
     arrow_mouse ();                           /* Wieder Pfeil zeigen */
       wind_update (END_UPDATE);                 /* Benuzter darf wieder agieren */
+      if (!windows_ok)
+        open_alert ("[1][Nicht alle gespeicherten Fenster|konnten ge\224ffnet werden (GEM-Limit: 8).][OK][1|1|0|0][]");
     } /* if, if */
 
 #if false

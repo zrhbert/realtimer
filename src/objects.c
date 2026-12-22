@@ -169,6 +169,45 @@ GLOBAL BOOLEAN setup_dialog_window (WINDOWP window)
 	       module->get_dbox && module->set_dbox;
 }
 
+PRIVATE BOOLEAN setup_position_window (WINDOWP window)
+{
+	return setup_dialog_window (window) && window->class == CLASS_DIALOG &&
+	       Module(window)->info_name[0];
+}
+
+PRIVATE BOOLEAN setup_position_filename (WINDOWP window, STR128 filename)
+{
+	return setup_position_window (window) &&
+	       file_sibling (Module(window)->info_name, filename, sizeof (STR128), ".SIF");
+}
+
+GLOBAL VOID load_setup_dialog_position (WINDOWP window)
+{
+	STR128 filename, setup_name;
+	LONG setup_nr;
+	RECT position;
+	BOOL opened;
+	WORD dx, dy;
+	if (!setup_position_filename (window, filename) ||
+	    !load_info_obj (filename, setup_name, &setup_nr, &position, &opened))
+		return;
+	dx = window->scroll.x - window->work.x;
+	dy = window->scroll.y - window->work.y;
+	window->scroll.x = position.x;
+	window->scroll.y = position.y;
+	window->work.x = position.x - dx;
+	window->work.y = position.y - dy;
+}
+
+GLOBAL VOID save_setup_dialog_position (WINDOWP window)
+{
+	STR128 filename;
+	RTMCLASSP module = Module(window);
+	if (setup_position_filename (window, filename))
+		save_info_obj (filename, module->file_name, module->actual->number,
+		               &window->scroll, FALSE);
+}
+
 PRIVATE BOOLEAN setup_button (OBJECT *object, CONST CHAR *label)
 {
 	CHAR *text;
@@ -1755,9 +1794,12 @@ GLOBAL VOID save_infos_obj (VOID)
 	{
 		module = rtmmodules [i];
 		window = Window(module);
-		if (module && window && module->actual && module->info_name[0])
-			save_info_obj (module->info_name, module->file_name, module->actual->number, &window->scroll, window->opened);
+		if (module && window && module->actual && module->info_name[0] &&
+		    !setup_position_window (window))
+			save_info_obj (module->info_name, module->file_name, module->actual->number,
+			               &window->scroll, window->opened || module->start_open);
 	} /* for */
+	save_setup_dialog_positions ();
 } /* save_infos_obj */
 
 GLOBAL BOOLEAN term_modules (VOID)
@@ -1896,16 +1938,24 @@ GLOBAL WORD load_create_infos (CreateFn *create, CONST CHAR *type, CONST WORD ma
 GLOBAL BOOLEAN open_module_windows (VOID)
 {
 	BOOLEAN ok = TRUE;
-	REG WORD i;
+	REG WORD i, saved = 0;
 	REG RTMCLASSP module;
+	close_daktstat_now ();
 	
+	for (i = 0; i < max_rtmmodules; i++)
+		if ((module = rtmmodules[i]) && module->start_open) saved++;
 	for (i = 0; i < max_rtmmodules; i++)         	/* Untersuche alle Module */
 	{
 		module = rtmmodules [i];
 		
 		if (module)
 			if (module->start_open)
-				module->open (module->icon_number);
+			{
+				if (saved > MAX_GEMWIND && module->class_number == CLASS_GMI)
+				{ ok = FALSE; continue; }
+				if (gem_window_count () >= MAX_GEMWIND || !module->open (module->icon_number))
+					ok = FALSE;
+			}
 	} /* for */
-	return TRUE;
+	return ok;
 } /* open_module_windows */

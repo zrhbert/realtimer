@@ -23,7 +23,9 @@ Hatari quirks this works around:
     aggregates per function offline (program symbols via nm, EmuTOS ROM
     symbols via the etos1024k.sym file next to the TOS image).
 
-Usage: tools/bench.py [TAG]        (TAG names the result files)
+Usage: tools/bench.py [TAG] [--open a3d cmo] [--nvdi]
+       (TAG names the result files; --open adds modules before measurement;
+       --nvdi retains the saved SCSI boot disk and mounts an isolated G: copy)
 
 Results:
   build/bench-TAG.log       full Hatari log incl. the per-address table
@@ -31,18 +33,23 @@ Results:
   build/hatari-shots/bench-TAG.png
   and a top-functions-by-cycles report on stdout.
 
-The SCSI image from the user's saved Hatari config is detached and the
-GEMDOS drive forced to C: so the program finds its files on the TT.
+By default the SCSI image is detached and GEMDOS forced to C:. With --nvdi,
+the saved SCSI disk is cloned, GEMDOS is G:, and Hatari autostarts G:\\REALTIM5.PRG.
 """
 
 import argparse
 import bisect
+import configparser
+import glob
 import os
 import re
+import shlex
 import shutil
+import struct
 import subprocess
 import sys
 import time
+import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import hatari_control as hc
@@ -61,7 +68,6 @@ profile cycles 20000
 profile save {profile_raw}
 c
 """
-
 
 def log_since(path, pos):
     with open(path, "rb") as f:
@@ -97,6 +103,55 @@ def read_sym_file(path):
     return syms
 
 
+def module_open_at_start(workspace, module):
+    for path in glob.glob(os.path.join(workspace, "INFOS", module.upper() + "_*.INF")):
+        with open(path, encoding="ascii", errors="replace") as info:
+            lines = info.read().splitlines()
+        if lines and lines[-1].strip() == "1":
+            return True
+    return False
+
+
+def saved_open_windows(workspace):
+    count = 0
+    for path in glob.glob(os.path.join(workspace, "INFOS", "*_*.INF")):
+        with open(path, encoding="ascii", errors="replace") as info:
+            lines = info.read().splitlines()
+        if lines and lines[-1].strip() == "1":
+            count += 1
+    return count
+
+
+def prepare_runtime(workspace, directory):
+    """Create an isolated G: drive, keeping the saved setup selection and layout."""
+    for name in ("realtim5.prg", "realtim5.rsc", "realtim5.err", "INTRFACE.INF",
+                 "TRA_MOD.RSC", "VAR_MOD.RSC"):
+        shutil.copy2(os.path.join(workspace, name), directory)
+    for name in ("SETUPS", "INFOS", "CLIPBRD"):
+        shutil.copytree(os.path.join(workspace, name), os.path.join(directory, name))
+
+
+def clone_saved_scsi(directory):
+    """Clone the boot disk so an interactive Hatari can keep it open."""
+    config = os.path.expanduser("~/Library/Application Support/Hatari/hatari.cfg")
+    settings = configparser.ConfigParser(interpolation=None)
+    settings.optionxform = str
+    with open(config, encoding="utf-8") as f:
+        settings.read_file(f)
+    if not settings.getboolean("SCSI", "bUseDevice0", fallback=False):
+        sys.exit("bench: --nvdi requires SCSI device 0 in " + config)
+    source = settings.get("SCSI", "sDeviceFile0", fallback="")
+    if not source or not os.path.isfile(source):
+        sys.exit("bench: saved SCSI boot disk not found: " + source)
+    destination = os.path.join(directory, "scsi0.img")
+    if sys.platform == "darwin":
+        result = subprocess.run(["cp", "-c", source, destination], capture_output=True)
+        if result.returncode == 0:
+            return destination
+    shutil.copy2(source, destination)
+    return destination
+
+
 def report(log_path, prog_syms, text_base, text_size, rom_syms):
     """Aggregate the log's "profile cycles" per-address table per function."""
     table = sorted([(a, n, "program") for a, n in prog_syms] +
@@ -105,11 +160,11 @@ def report(log_path, prog_syms, text_base, text_size, rom_syms):
     text_end = text_base + text_size
 
     def lookup(addr):
-        if text_base <= addr < text_end or addr >= 0xe00000:
+        if text_base <= addr < text_end or 0xe00000 <= addr < 0xf00000:
             i = bisect.bisect_right(addrs, addr) - 1
             if i >= 0:
                 return table[i][1], table[i][2]
-        return ("<other RAM: MidiShare kernel etc.>", "ram")
+        return ("<other RAM: NVDI / MidiShare kernel etc.>", "ram")
 
     in_table = False
     secs = None
@@ -151,9 +206,22 @@ def report(log_path, prog_syms, text_base, text_size, rom_syms):
 
 
 def main():
-    tag = sys.argv[1] if len(sys.argv) > 1 else "baseline"
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("tag", nargs="?", default="baseline")
+    parser.add_argument("--open", nargs="+", choices=("a3d", "cmo"), default=[],
+                        help="open these module windows before measurement")
+    parser.add_argument("--nvdi", action="store_true",
+                        help="keep the saved SCSI boot disk (NVDI) and mount an isolated G: copy")
+    options = parser.parse_args()
+    tag = options.tag
     workspace = hc.WORKSPACE
-    build = os.path.join(workspace, "build")
+    runtime = tempfile.TemporaryDirectory(prefix="realtimer-bench-nvdi-") if options.nvdi else None
+    scsi = None
+    if runtime:
+        prepare_runtime(workspace, runtime.name)
+        scsi = clone_saved_scsi(runtime.name)
+        workspace = runtime.name
+    build = os.path.join(hc.WORKSPACE, "build")
     os.makedirs(build, exist_ok=True)
     profile_raw = os.path.join(build, "profile-raw.txt")
     dump_ini = os.path.join(build, "bench_dump.ini")
@@ -165,34 +233,53 @@ def main():
 
     prg = os.path.join(workspace, "realtim5.prg")
     elf_syms = read_elf_symbols(prg)
+    with open(prg, "rb") as f:
+        expected_text_size = struct.unpack(">I", f.read(6)[2:6])[0]
     rom_syms = read_sym_file(os.path.splitext(hc.TT_TOS)[0] + ".sym")
     print("bench: %d program / %d EmuTOS code symbols" %
           (len(elf_syms), len(rom_syms)))
 
     args = argparse.Namespace(
-        prg="realtim5.prg", sdk=hc.DEFAULT_SDK, hatari=None, tos=None,
+        prg=prg, sdk=hc.DEFAULT_SDK, hatari=None, tos=None,
         machine="tt", color=False, zoom=None, fast=True, debugger=False,
-        hatari_opts="--fpu 68882 --gemdos-drive C --scsi 0=none",
+        midi_in="", midi_out="",
+        hatari_opts=("--fpu 68882 --gemdos-drive G --memsize 4 --harddrive %s --auto %s --scsi 0=%s" %
+                     (shlex.quote(workspace), shlex.quote("G:\\REALTIM5.PRG"), shlex.quote(scsi))
+                     if options.nvdi else
+                     "--fpu 68882 --gemdos-drive C --scsi 0=none"),
         screenshot_dir=os.path.join(build, "hatari-shots"),
         log=os.path.join(build, "hatari.log"),
         socket="/tmp/realtimer-bench-%d.sock" % os.getpid(),
         connect_timeout=30, verbose=False)
+    if options.nvdi:
+        args.prg = None
 
     s = hc.Session(args)
     s.start()
     try:
         print("bench: booting (%ds at fast-forward)" % BOOT_SECS)
         time.sleep(BOOT_SECS)
+        if saved_open_windows(workspace) > 8:
+            s.run_command("key return")
+            time.sleep(1)
+        if options.nvdi:
+            s.run_command("screenshot bench-%s-boot" % tag)
 
         # Program TEXT base -> absolute symbol file -> load into Hatari.
-        pos = os.path.getsize(args.log)
-        s.run_command("debug info basepage")
-        time.sleep(0.5)
-        text, pos = log_since(args.log, pos)
-        m = re.search(r"Text segment\s*:\s*0x([0-9a-f]+)", text)
-        ms = re.search(r"Text size\s*:\s*0x([0-9a-f]+)", text)
-        if not (m and ms):
-            sys.exit("bench: no basepage info in log:\n" + text)
+        for attempt in range(12):
+            pos = os.path.getsize(args.log)
+            s.run_command("debug info basepage")
+            time.sleep(0.5)
+            text, pos = log_since(args.log, pos)
+            m = re.search(r"Text segment\s*:\s*0x([0-9a-f]+)", text)
+            ms = re.search(r"Text size\s*:\s*0x([0-9a-f]+)", text)
+            if m and ms and int(ms.group(1), 16) == expected_text_size:
+                break
+            if attempt < 11:
+                time.sleep(3)
+        else:
+            sys.exit("bench: Realtimer did not start (expected text size 0x%x):\n%s" %
+                     (expected_text_size, text))
         text_base, text_size = int(m.group(1), 16), int(ms.group(1), 16)
         prog_syms = [(text_base + v, n) for v, n in elf_syms]
         with open(sym_file, "w") as f:
@@ -204,6 +291,28 @@ def main():
 
         s.run_command("option --fast-forward no")
         time.sleep(2)
+        for module in options.open:
+            if module_open_at_start(workspace, module):
+                print("bench: %s already open at startup" % module.upper())
+                continue
+            key = {"a3d": "3", "cmo": "y"}[module]
+            # PUF has no Alt+Y/Alt+3 action, so its own menu cannot
+            # swallow the global CMO/A3D shortcuts (ED4 owns Alt+Y).
+            s.run_command("keydown alt")
+            time.sleep(0.5)
+            s.run_command("key p")
+            time.sleep(0.5)
+            s.run_command("keyup alt")
+            time.sleep(1)
+            print("bench: opening %s" % module.upper())
+            s.run_command("keydown alt")
+            time.sleep(0.5)
+            s.run_command("key %s" % key)
+            time.sleep(0.5)
+            s.run_command("keyup alt")
+            time.sleep(1)
+        if options.open:
+            s.run_command("screenshot bench-%s-open" % tag)
         print("bench: starting record + play")
         s.run_command("key ctrl+r")
         time.sleep(1)
@@ -251,7 +360,16 @@ def main():
             except subprocess.TimeoutExpired:
                 s.hatari.terminate()
     finally:
+        if s.alive():
+            s.run_command("quit")
+            try:
+                s.hatari.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                s.hatari.terminate()
+                s.hatari.wait(timeout=10)
         s.close()
+        if runtime:
+            runtime.cleanup()
 
     log_copy = os.path.join(build, "bench-%s.log" % tag)
     shutil.copy(args.log, log_copy)

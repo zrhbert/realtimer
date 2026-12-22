@@ -983,7 +983,7 @@ MSH_TASK_CALLBACK (play_task_tra, date, refNum, a1, a2, a3)
 				send_pos(left);
 
 	/* Punch In ? */
-	if (status->punch_in && (posit >= left) && (posit <= right) && ~status->record) 
+	if (status->punch_in && (posit >= left) && (posit <= right) && !status->record)
 			send_record(TRUE);
 
 	/* Punch Out ? */
@@ -1219,6 +1219,7 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 				case VAR_RECORD:
 					if (value != status->record)
 					{
+						status->record = (BOOLEAN)value;
 						window->milli = 1; /* Updaten */
 						/* nichts weiter nötig, da VAR schon neuen Wert hat. */
 						/* send_record(value); */
@@ -1383,6 +1384,7 @@ PRIVATE VOID send_stop	(LONG posit)
 
 PRIVATE VOID send_record	(BOOLEAN flag)
 {
+	if (tra_module && tra_module->status) tra_module->status->record = flag;
 	send_variable(VAR_RECORD, flag);
 } /* send_record */
 

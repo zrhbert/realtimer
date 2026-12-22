@@ -8,9 +8,12 @@ int test_tra (FILE *out);
 int test_a3d (FILE *out);
 int test_cmi (FILE *out);
 int test_lfo (FILE *out);
+int test_mtr (FILE *out);
 int test_objects (FILE *out);
 int test_setup_actions (FILE *out);
 int test_setup_files (FILE *out);
+int test_setup_positions (FILE *out);
+int test_saved_window_limit (FILE *out);
 int test_cmo (FILE *out);
 int test_dispobj (FILE *out);
 int test_menu (FILE *out);
@@ -31,9 +34,12 @@ int main (void)
 	failures += test_a3d (out);
 	failures += test_cmi (out);
 	failures += test_lfo (out);
+	failures += test_mtr (out);
 	failures += test_objects (out);
 	failures += test_setup_actions (out);
 	failures += test_setup_files (out);
+	failures += test_setup_positions (out);
+	failures += test_saved_window_limit (out);
 	failures += test_cmo (out);
 	failures += test_dispobj (out);
 	/* test_dispobj initializes the shared 3D forms. */
