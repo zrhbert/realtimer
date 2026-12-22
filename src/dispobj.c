@@ -978,7 +978,6 @@ LOCAL VOID StartText (DISPOBJP dispobj)
 	
 	/* Call the default function */
 	StartDispobj (dispobj);
-	
 	if (dispobj->new)
 	{
 		for (x = 0; x < MAXPOS; x++)
@@ -1309,10 +1308,9 @@ GLOBAL DISPOBJP CreateSODispobj (WINDOWP parent, WORD type, WORD mode, RECT *are
 	RECT			work = {0,0,0,0};
 		
 	dispobj = CreateDispobj (parent, &work);
-		
-	status = &dispobj->status->sound;
 	if (dispobj)
 	{
+		status = &dispobj->status->sound;
 		dispobj->draw			= DrawSO;
 		dispobj->start			= StartSO;
 		dispobj->finished		= FinishSO;
@@ -1323,7 +1321,7 @@ GLOBAL DISPOBJP CreateSODispobj (WINDOWP parent, WORD type, WORD mode, RECT *are
 		dispobj->reset			= ResetSO;
 				
 		/* Default Values */
-			
+		if (area) dispobj->set_work (dispobj, area);
 	} /* if dispobj */
 	
 	return dispobj;
@@ -1411,6 +1409,7 @@ LOCAL VOID StartSO (DISPOBJP dispobj)
 	
 	/* Call the default function */
 	StartDispobj (dispobj);
+	if (!dispobj->new) return;
 	
 	timstr (event->cue_time, s);
 	sprintf (text, "%s  ", s);
@@ -1423,7 +1422,7 @@ LOCAL VOID StartSO (DISPOBJP dispobj)
 	strcat (text, s);
 	strcat (text, "  ");
 	
-	sprintf (s, "%3f ", event->speed.z);
+	sprintf (s, "%4.1f ", event->speed.z);
 	strcat (text, s);
 
 	sprintf (s, "%2d ", event->input_ch[0]+1);
@@ -1453,6 +1452,7 @@ LOCAL VOID DrawSO (DISPOBJP dispobj)
 
 	if (new)
 	{
+		clr_area (&dispobj->work);
 		dispobj->text_default (dispobj);
 
 		/* Print the long string */

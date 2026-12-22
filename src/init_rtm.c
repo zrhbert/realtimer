@@ -130,7 +130,7 @@ GLOBAL BOOLEAN init_modules (VOID)
 	rtmmrec = (RTMCLASSP)mem_alloc ((LONG)max_rtmmodules * sizeof (RTMCLASS));
 	mem_lset(rtmmrec, 0, (max_rtmmodules * sizeof (RTMCLASS)));
 
-	begin_init_progress (2 + (INCLUDE_RTM_OPT_MODULES ? 19 : 0) +
+	begin_init_progress (2 + (INCLUDE_RTM_OPT_MODULES ? 20 : 0) +
 	                     (INCLUDE_RTM_UNUSED_MODULES ? 1 : 0));
     if(&init_msh) ok &= init_msh ();		/* Initialisiere MSH */
 	
@@ -152,6 +152,7 @@ GLOBAL BOOLEAN init_modules (VOID)
     if(&init_cmi) ok &= init_cmi ();		/* Initialisiere cmi */
     if(&init_cmo) ok &= init_cmo ();		/* Initialisiere cmo */
     if(&init_ed4) ok &= init_ed4 ();		/* Initialisiere ED4 */
+    if(&init_ec4) ok &= init_ec4 ();		/* Initialisiere EC4 */
     if(&init_gen) ok &= init_gen ();		/* Initialisiere gen */
     if(&init_gmi) ok &= init_gmi ();		/* Initialisiere gen */
 

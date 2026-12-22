@@ -242,7 +242,9 @@ the system PSG sound sequence, so it can interrupt other PSG sounds. Modal
 dialogs that stop timer events pause the click; missed beats are not replayed.
 
 Setup dialogs remember their own positions separately from their module windows.
-Startup progress stays in one window and reports completion across modules.
+Startup progress stays in one window and reports completion across modules
+from 0 to 100%. Elapsed and estimated remaining time update only when the
+displayed second changes; unchanged status text and percentage do not redraw.
 
 ### ED4 4D editor
 
@@ -256,6 +258,9 @@ Previous/Next navigate objects, Insert duplicates the selected object, Delete
 removes it, and First selects the first object. Learn and Help are disabled.
 Playback updates pause while the property editor is open. The EC4 cue-list API
 remains compatible and returns the header sentinel as its first event.
+**Output > EC4 4D Cue-List** (Alt+Z) opens a separate list of ED4 cues.
+Click a cue to edit it in the shared ED4 property editor; cue changes
+refresh the list without periodically repainting unchanged rows.
 
 ED4's setup dialog uses **Apply** to update the running settings without closing
 and **Undo** to restore them; closing with pending edits asks whether to apply,

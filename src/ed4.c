@@ -170,6 +170,7 @@ PRIVATE OBJECT *ed4_info;
 PRIVATE OBJECT *ed4_raum;
 PRIVATE WINDOWP property_window;
 PRIVATE RTMCLASSP property_module;
+PRIVATE LONG cue_revision;
 PRIVATE SO_P property_event;
 PRIVATE SOUNDOBJ property_original;
 PRIVATE VOID (*property_close_previous) (WINDOWP);
@@ -304,6 +305,7 @@ PRIVATE SO_P RemoveSO (SO_P event)
         /* Event ausklinken */
         event->prev = NULL;
         event->next = NULL;
+        cue_revision++;
         return event;
     } /* if event */
     
@@ -319,6 +321,7 @@ PRIVATE SO_P InsertSO (SO_P prev, SO_P event)
     event->next	= next;
     prev->next	= event;
     next->prev	= event;
+    cue_revision++;
     
     return event;
     
@@ -1671,6 +1674,7 @@ PRIVATE VOID property_apply (VOID)
     CopySO (property_event, &edited);
     InsertSOByOwnTime (property_event, status->cue_list);
     property_original = *property_event;
+    cue_revision++;
     status->new = status->midi_new = TRUE;
     if (property_module->window) property_module->window->milli = 1;
 }
@@ -1799,6 +1803,23 @@ PRIVATE VOID property_open (WINDOWP refwindow)
     property_window->edit_inx = NIL;
     status->property_open = TRUE;
     if (!open_window (property_window)) hndl_alert (ERR_NOOPEN);
+}
+
+GLOBAL LONG ed4_cue_revision (VOID) { return cue_revision; }
+
+GLOBAL VOID ed4_open_cue (SO_P event)
+{
+    STAT_P status;
+    SO_P selected;
+    if (!ed4_module || !ed4_module->window || !event) return;
+    status = ed4_module->status;
+    if (!status || !status->cue_list) return;
+    selected = FindSOByTime (event->cue_time, status->cue_list);
+    if (selected == status->cue_list || selected->cue_time != event->cue_time) return;
+    property_open (ed4_module->window);
+    property_select (selected);
+    if (property_window && property_window->opened)
+        redraw_window (property_window, &property_window->scroll);
 }
 
 /*****************************************************************************/
@@ -2475,6 +2496,13 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
     STR128 cues;
     SO_P header;
     
+    if (property_module == module && property_window && property_window->opened)
+        close_window (property_window);
+    if (property_module == module)
+    {
+        property_module = NULL;
+        property_event = NULL;
+    }
     if (status && status->cue_list)
     {
         cue_filename (cues);

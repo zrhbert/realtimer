@@ -79,6 +79,7 @@ typedef struct status
 	SOUNDOBJ	event;
 	WORD		num_events;					/* Anzahl der Events im Fenster */
 	RTMCLASSP	refmodule;				/* Das Bezugsmodul */
+	LONG revision;
 } STATUS;
 
 /****** VARIABLES ************************************************************/
@@ -146,13 +147,14 @@ PRIVATE VOID    get_dbox_editor	(RTMCLASSP module)
 
 	/* Info für 1. Signal */
 	GetPWord (ec4_cue, EC4SIG1CHANNEL, &event->input_ch[0]);
-	event->input_ch[0]--;
+	if (event->input_ch[0] > 0) event->input_ch[0]--;
 	GetPFloat (ec4_cue, EC4POSX, &event->position[0].x);
 	GetPFloat (ec4_cue, EC4POSY, &event->position[0].y);
 
 	for (signal = 1; signal < MAXSIGNALS-1; signal++)
 	{
-		GetPWord (ec4_cue, EC4SIG2CHANNEL+(signal-1)*offset, &event->input_ch[signal]+1);
+		GetPWord (ec4_cue, EC4SIG2CHANNEL+(signal-1)*offset, &event->input_ch[signal]);
+		if (event->input_ch[signal] > 0) event->input_ch[signal]--;
 		GetPFloat (ec4_cue, EC4SIG2OFFX+(signal-1)*offset, &event->position[signal].x);
 		GetPFloat (ec4_cue, EC4SIG2OFFY+(signal-1)*offset, &event->position[signal].y);
 		GetPFloat (ec4_cue, EC4SIG2OFFZ+(signal-1)*offset, &event->position[signal].z);
@@ -294,36 +296,8 @@ PRIVATE VOID wi_click_editor (WINDOWP window, MKINFO *mk)
 
 PRIVATE VOID deditor (WINDOWP refwindow)
 {
-	RTMCLASSP	module;
-	WINDOWP		window;
-	WORD			ret;
-	
-	window = search_window (CLASS_DIALOG, SRCH_ANY, CLASS_EC4);
-	
-	if (window == NULL)
-	{
-		form_center (ec4_cue, &ret, &ret, &ret, &ret);
-		
-		window = crt_dialog (ec4_cue, NULL, CLASS_EC4, ec4_text [FEC4N].ob_spec.free_string, WI_MODELESS);
-	} /* if */
-		
-	if (window != NULL)
-	{
-		if (window->opened == 0)
-		{
-			module = define_editor(window, (RTMCLASSP)refwindow->module); 
-
-			window->edit_obj = find_flags (ec4_cue, ROOT, EDITABLE);
-			window->edit_inx = NIL;
-			module->set_dbox (module);
-			undo_state (window->object, EC4HELP, DISABLED);
-		} /* if */
-		else
-			window->opened = 1;
-			
-		if (! open_window (window)) hndl_alert (ERR_NOOPEN);
-	
-	} /* if */
+	STAT_P status = Status(refwindow);
+	ed4_open_cue (&status->event);
 } /* deditor */
 
 PRIVATE RTMCLASSP define_editor (WINDOWP window, RTMCLASSP refmodule)
@@ -357,92 +331,99 @@ PRIVATE RTMCLASSP define_editor (WINDOWP window, RTMCLASSP refmodule)
 
 PUBLIC LONG	GetNumEvents (RTMCLASSP module)
 {
-	ED4_MSG msg;
+	ED4_MSG msg = {0};
 
+	if (!ed4_module) return 0;
 	ed4_module->message (ed4_module, GET_NUM_EVENTS, &msg);
 
 	/* Minus Header-Event */
-	return msg.long_out-1;
+	return msg.long_out > 0 ? msg.long_out - 1 : 0;
 	
 } /* GetNumEvents */
 
 PUBLIC VOID	GetFirstEvent (RTMCLASSP module)
 {
-	ED4_MSG msg;
+	ED4_MSG msg = {0};
 	STAT_P	status	= module->status;
 
 	msg.in1 = &status->event;
 	
 	/* Zurücksetzen von Werten */
+	if (!ed4_module) return;
 	ed4_module->message (ed4_module, GET_FIRST_EVENT, &msg);
 
 	/* Copy Event Info */
-	status->event = *msg.out1;
+	if (msg.out1) status->event = *msg.out1;
 
 } /* GetFirstEvent */
 
 PUBLIC VOID	GetPrevEvent (RTMCLASSP module)
 {
-	ED4_MSG msg;
+	ED4_MSG msg = {0};
 	STAT_P	status	= module->status;
 
 	msg.in1 = &status->event;
 	
 	/* Zurücksetzen von Werten */
+	if (!ed4_module) return;
 	ed4_module->message (ed4_module, GET_PREV_EVENT, &msg);
 
 	/* Copy Event Info */
-	status->event = *msg.out1;
+	if (msg.out1) status->event = *msg.out1;
 
 } /* GetPrevEvent */
 
 PUBLIC VOID	GetNextEvent (RTMCLASSP module)
 {
-	ED4_MSG msg;
+	ED4_MSG msg = {0};
 	STAT_P	status	= module->status;
 
 	msg.in1 = &status->event;
 	
 	/* Zurücksetzen von Werten */
+	if (!ed4_module) return;
 	ed4_module->message (ed4_module, GET_NEXT_EVENT, &msg);
 
 	/* Copy Event Info */
-	status->event = *msg.out1;
+	if (msg.out1) status->event = *msg.out1;
 
 } /* GetNextEvent */
 
 PUBLIC VOID	ModifyEvent (RTMCLASSP module)
 {
-	ED4_MSG msg;
+	ED4_MSG msg = {0};
 	STAT_P	status	= module->status;
 
 	msg.in1 = &status->event;
 	
 	/* Zurücksetzen von Werten */
+	if (!ed4_module) return;
 	ed4_module->message (ed4_module, MODIFY_EVENT, &msg);
 
 } /* ModifyEvent */
 
 PUBLIC VOID	InsertEvent (RTMCLASSP module)
 {
-	ED4_MSG msg;
+	ED4_MSG msg = {0};
 	STAT_P	status	= module->status;
 
 	msg.in1 = &status->event;
 	
 	/* Zurücksetzen von Werten */
+	if (!ed4_module) return;
 	ed4_module->message (ed4_module, INSERT_EVENT, &msg);
 
 } /* InsertEvent */
 
 PUBLIC VOID	DeleteEvent (RTMCLASSP module)
 {
-	ED4_MSG msg;
+	ED4_MSG msg = {0};
 	STAT_P	status	= module->status;
 
 	msg.in1 = &status->event;
 	
 	/* Zurücksetzen von Werten */
+	if (!ed4_module) return;
 	ed4_module->message (ed4_module, DELETE_EVENT, &msg);
 
 } /* DeleteEvent */
@@ -516,36 +497,35 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	RTMCLASSP	module = Module(window);
 	STAT_P		status = module->status;
 	LIST_P	header, element;
-	WORD		event_num, num_obj;
 	SOSTATP	soundstatus;
 	DISPOBJP	dispobj;
 	BOOL 		found = FALSE;
 	
-	if (mk->breturn > 1)
+	/* The event handler calls us on a button event; open on the first click. */
+	header = window->dispobjs;
+	element = list_next(header);
+	while (!found && element != header)
 	{
-		event_num = max(0,(mk->moy - window->work.y) / gl_hbox);
-		event_num = min(event_num, GetNumEvents(module));
+		dispobj = (DISPOBJP) element->key;
+		found = inside (mk->mox, mk->moy, &dispobj->work);
+		element = list_next (element);
+	} /* while not found */
 
-		/* Entsprechendes Objekt finden */
-		header = window->dispobjs;
-		element = list_next(header);
-		while (!found && element != header)
-		{
-			dispobj = (DISPOBJP) element->key;
-			found = inside (mk->mox, mk->moy, &dispobj->work);
-			element = list_next (element);
-		} /* while not found */
-		
-		if (found)
-		{
-			soundstatus = (SOSTATP)dispobj->status;
-			status->event = soundstatus->event;
-			window->milli = 1;
-			deditor(window);
-		} /* if found */
-	} /* if doppelclick */
+	if (found)
+	{
+		soundstatus = (SOSTATP)dispobj->status;
+		status->event = soundstatus->event;
+		if (!ed4_module) return;
+		deditor(window);
+	} /* if found */
 	
 } /* wi_click_mod */
+
+PRIVATE VOID wi_close_mod (WINDOWP window)
+{
+	window->milli = 0;
+	Status(window)->new = TRUE;
+}
 
 /*****************************************************************************/
 /* Zeichne Fensterinhalt                                                     */
@@ -589,6 +569,12 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 	num_objs = ComputeNumDO (window);
 	if (num_objs != status->num_events)
 		create_displayobs (window);
+	if (status->revision != ed4_cue_revision ())
+	{
+		status->revision = ed4_cue_revision ();
+		new = TRUE;
+	}
+	status->new = new;
 
 	/* Liste der Display-Objekte durchgehen und Events eintragen */
 	header = window->dispobjs;
@@ -597,7 +583,6 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 		dispobj = (DISPOBJP) element->key;
 
 		if (obj_number == 0)	GetFirstEvent (module);
-
 		GetNextEvent(module);
 			
 		if (new) {
@@ -630,8 +615,12 @@ PRIVATE VOID wi_finished_mod (WINDOWP window)
 
 PRIVATE VOID wi_timer_mod (WINDOWP window)
 {
-
-	redraw_window(window, &window->scroll);
+	STAT_P status = Status(window);
+	if (status->revision != ed4_cue_revision () || ComputeNumDO (window) != status->num_events)
+	{
+		status->new = TRUE;
+		redraw_window(window, &window->scroll);
+	}
 	/* Gelegentlich updaten */
 	window->milli = MILLI;
 
@@ -690,6 +679,7 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 		window->menu      = menu;
 		window->click     = wi_click_mod;
 		window->draw		= wi_draw_mod;
+		window->close     = wi_close_mod;
 		window->snap      = wi_snap_mod;
 		window->timer     = wi_timer_mod;
 		window->showinfo  = info_mod;
@@ -749,8 +739,8 @@ PRIVATE VOID create_displayobs (WINDOWP window)
 	element = list_next(header);
 	while (element != header) {
 		dispobj = (DISPOBJP) element->key;
-		dispobj->delete (dispobj);
 		element = list_next(element);
+		dispobj->delete (dispobj);
 	} /* while */
 
 	/* Alle objekte löschen */
@@ -767,6 +757,7 @@ PRIVATE VOID create_displayobs (WINDOWP window)
 	{
 		ComputeWorkDO (window, obj_number, &work);
 		dispobj = CreateSODispobj(window, 0, 0, &work);
+		if (!dispobj) return;
 		soundstatus = (SOSTATP)dispobj->status;
 		/* Element einsetzen */
 		list_insert(window->dispobjs, list_new_el (dispobj));
@@ -799,7 +790,13 @@ PUBLIC BOOLEAN open_mod (WORD icon)
 	
 	if (ok)
 	{
-		ok = open_window (window);
+		if (window->opened) { top_window (window); ok = TRUE; }
+		else
+		{
+			Status(window)->new = TRUE;
+			window->milli = MILLI;
+			ok = open_window (window);
+		}
 	} /* if */
 
 	return (ok);
@@ -852,7 +849,6 @@ PRIVATE	RTMCLASSP create (VOID)
 	WINDOWP		window;
 	RTMCLASSP 	module;
 	STRING		s;
-	FILE			*fp;
 	WORD			x;
 	
 	daktstatus("Initialisierung EC4", "Start");
@@ -876,7 +872,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->term				= term_mod;
 
 		module->priority			= 50000L;
-		module->object_type		= MODULE_OUTPUT;
+		module->object_type		= MODULE_OTHER;
 		module->apply				= apply;
 		module->reset				= reset;
 		module->precalc			= precalc;
@@ -885,10 +881,6 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->destroy			= destroy_obj;
 		module->test				= test_obj;
 	
-		module->file_pointer			= mem_alloc (sizeof (FILE));
-		mem_set((VOID*)module->file_pointer, 0, (UWORD)sizeof(FILE));
-		module->import_pointer		= mem_alloc (sizeof (FILE));
-		mem_set((VOID*)module->import_pointer, 0, (UWORD)sizeof(FILE));
 		module->setup_length			= sizeof(SETUP);
 		module->location				= SETUPS_INTERN;
 		module->ram_modified 		= FALSE;
@@ -899,6 +891,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->status 				= (STATUS *)mem_alloc (sizeof(STATUS));
 		module->stat_alt 				= (STATUS *)mem_alloc (sizeof(STATUS));
 		module->send_messages		= send_messages;
+		module->load = module->save = NULL;
 		if (module->location == SETUPS_INTERN)
 		{
 			module->setups	= mem_alloc (sizeof (SETUP) * MAXSETUPS);
@@ -907,13 +900,6 @@ PRIVATE	RTMCLASSP create (VOID)
 		else
 		{
 		} /* else */
-		/* Prüfen, ob DEFAULT-Datei vorhanden */
-		if((fp=fopen(module->file_name, "rb"))!=0)
-		{
-			/* Wenn vorhanden, laden */
-			fclose(fp);
-			module->load(module, module->file_name, FALSE);
-		} /* if */
 		/* Setup-Strukturen initialisieren */
 		mem_set(module->standard, 0, (UWORD) sizeof(SETUP));
 		

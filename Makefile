@@ -95,6 +95,7 @@ RTM_OPT_SRCS = \
 	src/a3d.c \
 	src/cmi.c \
 	src/cmo.c \
+	src/ec4.c \
 	src/ed4.c \
 	src/ed4_props.c \
 	src/eff.c \
@@ -145,12 +146,12 @@ test-tt:
 	$(MAKE) CPU=-m68020-60 BUILD_DIR=build build/regtest.prg
 	python3 tools/test_regressions.py build/regtest.prg --machine tt --timeout 240
 
-TEST_SRCS = tests/main.c tests/global.c tests/var.c tests/puf.c tests/tra.c tests/a3d.c tests/cmi.c tests/lfo.c tests/mtr.c tests/objects.c tests/ed4.c \
+TEST_SRCS = tests/main.c tests/global.c tests/var.c tests/puf.c tests/tra.c tests/a3d.c tests/cmi.c tests/lfo.c tests/mtr.c tests/objects.c tests/ed4.c tests/ec4.c \
 	tests/cmo.c tests/dispobj.c tests/menu.c tests/help.c tests/midikern.c
 TEST_OBJS = $(patsubst tests/%.c,$(BUILD_DIR)/test-%.o,$(TEST_SRCS))
 TEST_APP_OBJS = $(filter-out $(BUILD_DIR)/gemain.o $(BUILD_DIR)/global.o $(BUILD_DIR)/var.o \
 	$(BUILD_DIR)/puf.o $(BUILD_DIR)/tra.o $(BUILD_DIR)/a3d.o $(BUILD_DIR)/cmi.o $(BUILD_DIR)/lfo.o $(BUILD_DIR)/mtr.o $(BUILD_DIR)/menu.o \
-	$(BUILD_DIR)/cmo.o $(BUILD_DIR)/dispobj.o $(BUILD_DIR)/objects.o $(BUILD_DIR)/realtspc.o $(BUILD_DIR)/ed4.o $(BUILD_DIR)/midikern.o,$(OBJS))
+	$(BUILD_DIR)/cmo.o $(BUILD_DIR)/dispobj.o $(BUILD_DIR)/objects.o $(BUILD_DIR)/realtspc.o $(BUILD_DIR)/ed4.o $(BUILD_DIR)/ec4.o $(BUILD_DIR)/midikern.o,$(OBJS))
 
 $(BUILD_DIR)/regtest.prg: $(TEST_OBJS) $(TEST_APP_OBJS)
 	$(CC) $^ $(LDFLAGS) -o $@

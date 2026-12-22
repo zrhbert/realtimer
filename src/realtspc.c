@@ -85,6 +85,7 @@ typedef struct aktstatus
 	LONG		start_time;		/* Erste Aufrufzeit */
 	LONG		time;				/* verbrauchte Zeit */
 	WORD		percent;			/* erreichter Anteil */
+	BOOLEAN		started;			/* Erster Stand angezeigt */
 } AKTSTATUS;
 
 /****** VARIABLES ************************************************************/
@@ -476,8 +477,25 @@ PRIVATE WORD progress_percent (WORD percent)
 	if (percent < 0) percent = 0;
 	if (percent > 100) percent = 100;
 	if (!progress_active || !progress_total) return percent;
-	return (WORD)((LONG)progress_done * 100 / progress_total +
-	              (LONG)percent / progress_total);
+	if (progress_done >= progress_total) return 100;
+	return (WORD)(((LONG)progress_done * 100 + percent) / progress_total);
+}
+
+PRIVATE VOID progress_time_text (LONG ticks, STRING text)
+{
+	LONG seconds = ticks / CLOCKS_PER_SEC;
+	if (seconds < 0) seconds = 0;
+	if (seconds > 359999L) seconds = 359999L;
+	snprintf (text, 16, "%02ld:%02ld:%02ld", seconds / 3600,
+	          (seconds / 60) % 60, seconds % 60);
+}
+
+PRIVATE BOOLEAN progress_text (WORD object, CONST BYTE *text)
+{
+	TEDINFO *info = aktstat[object].ob_spec.tedinfo;
+	if (strcmp ((const char *)info->te_ptext, (const char *)text) == 0) return FALSE;
+	set_ptext (aktstat, object, (BYTE *)text);
+	return TRUE;
 }
 
 PRIVATE WORD progress_module_event (const BYTE *title, const BYTE *text)
@@ -518,7 +536,9 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 	static	STRING stitle;
 	AKTSTATUS	*status;
 	WORD phase = progress_module_event (title, text);
+	BOOLEAN changed, was_open, title_changed = FALSE;
 	window = search_window (CLASS_DIALOG, SRCH_ANY, 100+AKTSTAT);
+	was_open = window && window->opened > 0;
 	
 	/* Leerstellen an Titel anfügen */
 	snprintf(stitle, sizeof(stitle), " %s ", title);
@@ -532,9 +552,9 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 	
 	if (window != NULL)
 	{
-        snprintf (window->name, sizeof(window->name), "%s", stitle);
 		if (window->opened == 0)
 		{
+			snprintf (window->name, sizeof(window->name), "%s", stitle);
 			window->edit_obj	= NIL;
 			window->edit_inx	= NIL;
 			window->timer		= timer_daktstat;
@@ -542,7 +562,12 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 		} /* if */
 		else
 		{
-			wind_set_str (window->handle, WF_NAME, stitle); /* Name setzen */
+			if (strcmp ((const char *)window->name, (const char *)stitle) != 0)
+			{
+				snprintf (window->name, sizeof(window->name), "%s", stitle);
+				wind_set_str (window->handle, WF_NAME, stitle);
+				title_changed = TRUE;
+			}
 			window->milli = 0;
 		}
 
@@ -557,14 +582,15 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 		}
 		status = (AKTSTATUS*) window->special;
 		status->close		= 0;
-		if (!progress_active) status->time = status->percent = 0;
+		if (!progress_active) status->time = status->percent = status->started = 0;
 		snprintf (s, sizeof(s), "%s", text);
-		set_ptext (aktstat, AKTTEXT, s);
+		changed = progress_text (AKTTEXT, s);
 		if (!progress_active || phase) set_daktstat (0);
 				
 		if (! open_dialog (100+AKTSTAT)) hndl_alert (ERR_NOOPEN);
 		
-		draw_object(window, ROOT);
+		if (!was_open || title_changed) draw_object(window, ROOT);
+		else if (changed) draw_object(window, AKTTEXT);
 
 		/* "Ende" ist die Konvention aller Modul-Initialisierungen fuer
 			"fertig": das Schliessen gleich hier vormerken. Es ist um
@@ -581,64 +607,61 @@ GLOBAL VOID set_daktstat	(WORD percent)
 {
 	WINDOWP		window;
 	LONG			temp;
-	LONG			proj_time, elapsed_time, time, start_time;
-	WORD			elapsed_percent;
+	LONG			time;
+	WORD			elapsed_percent, old_width, old_x, old_percent;
 	AKTSTATUS	*status;
 	STRING		s;
+	BOOLEAN			changed, width_changed;
 	
 	window = search_window (CLASS_DIALOG, SRCH_ANY, 100+AKTSTAT);
 	if (!window || !window->special) return;
 
 	status = (AKTSTATUS*) window->special;
 	percent = progress_percent (percent);
-	start_time			= status->start_time;
-	elapsed_time		= status->time;
-	elapsed_percent	= status->percent;
-	status->percent	= percent;
-	time 					= clock() - start_time;
-	status->time		= time;	/* verbrauchte Zeit */
+	elapsed_percent = status->percent;
+	if (progress_active && status->started && percent < elapsed_percent) percent = elapsed_percent;
+	old_percent = elapsed_percent;
+	status->started = TRUE;
+	status->percent = percent;
+	time = clock() - status->start_time;
+	if (time < 0) time = 0;
+	status->time = time;
 
-	/* Prüfen, ob sich schon etwas getan hat */
-	if (percent > elapsed_percent && time > elapsed_time)
-	{	
-		/* Vorhersage berechnen */
-		/* Geschwindigkeit * Rest-Arbeit */
-		/* proj_time = (time - elapsed_time) / (percent - elapsed_percent); */
-		proj_time = time / percent;
-		proj_time *= (100 - percent);
-		proj_time /= CLOCKS_PER_SEC;
-		timstr (proj_time * 1000, s);
-		set_ptext (aktstat, AKTERWARTZEIT, s);
-	} /* if */
-	else if (elapsed_time == 0)
-	{
-		sprintf (s, "        ");
-		set_ptext (aktstat, AKTERWARTZEIT, s);
-	} /* else */
+	if (percent > 0 && percent < 100 && time > 0)
+		progress_time_text (time * (100 - percent) / percent, s);
+	else if (percent == 100)
+		progress_time_text (0, s);
+	else
+		strcpy ((char *)s, "        ");
+	changed = progress_text (AKTERWARTZEIT, s);
+	if (changed && window->opened) draw_object (window, AKTERWARTZEIT);
 
-	/* Laufzeit eintragen */
-	timstr (elapsed_time/CLOCKS_PER_SEC* 1000, s);
-	set_ptext (aktstat, AKTLAUFZEIT, s);
-	/* Erreichten Anteil eintragen */
-	sprintf (s, "%d%%", percent);
-	set_ptext (aktstat, AKTPROZENT, s);
-	
+	progress_time_text (time, s);
+	changed = progress_text (AKTLAUFZEIT, s);
+	if (changed && window->opened) draw_object (window, AKTLAUFZEIT);
+
 	/* Schieberlänge anpassen */
+	old_width = aktstat[AKTWORKSLIDER].ob_width;
+	old_x = aktstat[AKTPROZENT].ob_x;
 	temp = (LONG)aktstat[AKTWORKBOX].ob_width;
 	temp *= (LONG)percent;
 	temp /= 100;
+	if (!temp && percent == 0) temp = 1;
 	aktstat[AKTWORKSLIDER].ob_width = (WORD)temp;
-	/* Text im Schieber justieren */
-	if (temp < aktstat[AKTPROZENT].ob_width / 2)
-		temp = 0;	/* Wenn Schieber zu klein für Anzeiger */
-	aktstat[AKTPROZENT].ob_x = ((WORD)temp)/2 + aktstat[AKTWORKSLIDER].ob_x;
-	
-	if (window != 0)	
+	/* Keep the whole label inside the bar; it follows the leading edge. */
+	aktstat[AKTPROZENT].ob_x = (WORD)temp - aktstat[AKTPROZENT].ob_width / 2;
+	if (aktstat[AKTPROZENT].ob_x < 0) aktstat[AKTPROZENT].ob_x = 0;
+	if (aktstat[AKTPROZENT].ob_x + aktstat[AKTPROZENT].ob_width > aktstat[AKTWORKBOX].ob_width)
+		aktstat[AKTPROZENT].ob_x = aktstat[AKTWORKBOX].ob_width - aktstat[AKTPROZENT].ob_width;
+	sprintf (s, "%d%%", percent);
+	changed = progress_text (AKTPROZENT, s);
+	width_changed = old_width != aktstat[AKTWORKSLIDER].ob_width ||
+	                old_x != aktstat[AKTPROZENT].ob_x;
+	if (window->opened && (changed || width_changed || old_percent != percent))
 	{
-		draw_object (window, AKTWORKSLIDER);
-		draw_object (window, AKTLAUFZEIT);
-		draw_object (window, AKTERWARTZEIT);
-	} /* if */	
+		if (width_changed) draw_object (window, AKTWORKBOX);
+		else draw_object (window, AKTWORKSLIDER);
+	}
 } /* set_daktstat */
 
 LOCAL VOID timer_daktstat (WINDOWP window)

@@ -1,19 +1,65 @@
 #include "../src/import.h"
+#include "../src/global.h"
+#include "../src/windows.h"
+#include <time.h>
 
 static short test_appl_find (const char *name);
 static short test_appl_write (short id, short length, void *message);
+static clock_t test_help_clock (void);
+static WINDOWP test_help_search_window (WORD class, WORD mode, WORD icon);
+static BOOLEAN test_help_open_dialog (WORD icon);
+static VOID test_help_draw_object (WINDOWP window, WORD object);
+static VOID test_help_close_window (WINDOWP window);
 
 #undef appl_find
 #undef appl_write
 #define appl_find(name) test_appl_find (name)
 #define appl_write(id, length, message) test_appl_write (id, length, message)
 #define close_window test_help_close_window
+#define clock test_help_clock
+#define search_window test_help_search_window
+#define open_dialog test_help_open_dialog
+#define draw_object test_help_draw_object
 #include "../src/realtspc.c"
+#undef search_window
+#undef open_dialog
+#undef draw_object
+
+extern BOOLEAN open_dialog (WORD icon);
 
 static short accessory_available, write_succeeds;
 static short writes, destination, message_length;
 static int status_closes;
 static WORD words[8];
+static WINDOW fake_progress_window;
+static WINDOWP progress_window;
+static clock_t progress_clock;
+static int draws[10], opens, root_draws;
+
+static clock_t test_help_clock (void) { return progress_clock; }
+
+static WINDOWP test_help_search_window (WORD class, WORD mode, WORD icon)
+{
+	if (progress_window && class == CLASS_DIALOG && icon == 100 + AKTSTAT) return progress_window;
+	return search_window (class, mode, icon);
+}
+
+static BOOLEAN test_help_open_dialog (WORD icon)
+{
+	if (progress_window && icon == 100 + AKTSTAT) { opens++; return TRUE; }
+	return open_dialog (icon);
+}
+
+static VOID test_help_draw_object (WINDOWP window, WORD object)
+{
+	if (window == progress_window)
+	{
+		if (object == ROOT) root_draws++;
+		else if (object < 10) draws[object]++;
+		return;
+	}
+	draw_object (window, object);
+}
 
 VOID test_help_close_window (WINDOWP window)
 {
@@ -41,6 +87,11 @@ int test_help (FILE *out)
 	char *keyword;
 	WINDOW status_window = {0};
 	AKTSTATUS *status;
+	AKTSTATUS progress = {0};
+	OBJECT tree[10] = {0};
+	TEDINFO fields[4] = {0};
+	char text[4][32] = {0};
+	OBJECT *old_tree = aktstat;
 	int failures = 0;
 
 	begin_init_progress (4);
@@ -61,6 +112,97 @@ int test_help (FILE *out)
 		failures++;
 	}
 	progress_active = FALSE;
+
+	aktstat = tree;
+	fields[0].te_ptext = text[0]; fields[0].te_txtlen = sizeof (text[0]);
+	fields[1].te_ptext = text[1]; fields[1].te_txtlen = sizeof (text[1]);
+	fields[2].te_ptext = text[2]; fields[2].te_txtlen = sizeof (text[2]);
+	fields[3].te_ptext = text[3]; fields[3].te_txtlen = sizeof (text[3]);
+	tree[AKTTEXT].ob_spec.tedinfo = &fields[0];
+	tree[AKTPROZENT].ob_spec.tedinfo = &fields[1];
+	tree[AKTLAUFZEIT].ob_spec.tedinfo = &fields[2];
+	tree[AKTERWARTZEIT].ob_spec.tedinfo = &fields[3];
+	tree[AKTWORKBOX].ob_width = 100;
+	tree[AKTPROZENT].ob_width = 20;
+	tree[AKTWORKSLIDER].ob_width = 1;
+	progress_window = &fake_progress_window;
+	progress_window->opened = 1;
+	progress_window->special = (LONG)&progress;
+	progress_clock = 0;
+	begin_init_progress (21);
+	set_daktstat (100);
+	if (progress.percent != 4 || strcmp (text[1], "4%") != 0)
+	{
+		fputs ("FAIL initialization percent is bounded and aggregated\n", out);
+		failures++;
+	}
+	progress_done = 20;
+	set_daktstat (100);
+	if (progress.percent != 100 || strcmp (text[1], "100%") != 0 ||
+	    strcmp (text[3], "00:00:00") != 0 ||
+	    tree[AKTPROZENT].ob_x + tree[AKTPROZENT].ob_width > 100)
+	{
+		fputs ("FAIL final progress or remaining time at 100 percent\n", out);
+		failures++;
+	}
+	progress_done = 22;
+	set_daktstat (200);
+	if (progress.percent != 100 || strcmp (text[1], "100%") != 0)
+	{
+		fputs ("FAIL excess progress must stay at 100 percent\n", out);
+		failures++;
+	}
+	progress_active = FALSE;
+	progress_clock = 0;
+	progress.started = FALSE;
+	set_daktstat (0);
+	progress_clock = 2 * CLOCKS_PER_SEC;
+	set_daktstat (25);
+	if (strcmp (text[2], "00:00:02") != 0 || strcmp (text[3], "00:00:06") != 0)
+	{
+		fprintf (out, "FAIL progress elapsed and estimated remaining time (%s %s)\n", text[2], text[3]);
+		failures++;
+	}
+	memset (draws, 0, sizeof (draws));
+	set_daktstat (25);
+	if (draws[AKTWORKBOX] || draws[AKTWORKSLIDER] || draws[AKTLAUFZEIT] || draws[AKTERWARTZEIT])
+	{
+		fputs ("FAIL unchanged progress redraws flicker\n", out);
+		failures++;
+	}
+	progress_clock = 3 * CLOCKS_PER_SEC;
+	set_daktstat (25);
+	if (draws[AKTWORKBOX] || draws[AKTWORKSLIDER] || draws[AKTLAUFZEIT] != 1 ||
+	    draws[AKTERWARTZEIT] != 1)
+	{
+		fputs ("FAIL progress redraws only changed time fields\n", out);
+		failures++;
+	}
+	begin_init_progress (21);
+	daktstatus ("Initialisierung VAR", "Start");
+	memset (draws, 0, sizeof (draws));
+	root_draws = 0;
+	daktstatus ("Initialisierung VAR", "Start");
+	if (root_draws || draws[AKTTEXT])
+	{
+		fputs ("FAIL repeated progress text redraws the dialog\n", out);
+		failures++;
+	}
+	daktstatus ("Initialisierung VAR", "Ende");
+	if (root_draws || draws[AKTTEXT] != 1)
+	{
+		fputs ("FAIL changed progress text redraws only its field\n", out);
+		failures++;
+	}
+	daktstatus ("Initialisierung KOO", "Start");
+	if (root_draws != 1)
+	{
+		fputs ("FAIL a new progress phase paints the entire dialog\n", out);
+		failures++;
+	}
+	progress_window = NULL;
+	progress_active = FALSE;
+	aktstat = old_tree;
 
 	status = malloc (sizeof (*status));
 	if (!status)
