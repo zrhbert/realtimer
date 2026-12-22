@@ -40,6 +40,7 @@
 *****************************************************************************/
 
 #include "import.h"
+#include <errno.h>
 #include "global.h"
 #include "windows.h"
 #include "desktop.h"
@@ -510,6 +511,43 @@ failure:
 	return FALSE;
 }
 
+GLOBAL BOOLEAN file_sibling (CONST CHAR *filename, CHAR *sibling, WORD size, CONST CHAR *extension)
+{
+	CONST CHAR *base = filename, *p, *dot;
+	LONG prefix;
+	for (p = filename; *p; p++)
+		if (*p == '\\' || *p == '/') base = p + 1;
+	dot = strrchr (base, '.');
+	prefix = dot ? dot - filename : strlen (filename);
+	if (prefix + strlen (extension) >= size) return FALSE;
+	memcpy (sibling, filename, prefix);
+	strcpy (sibling + prefix, extension);
+	return TRUE;
+}
+
+GLOBAL BOOLEAN replace_file (CONST CHAR *filename, CONST CHAR *temporary)
+{
+	STR128 backup;
+	FILE *existing;
+	BOOLEAN had_original = FALSE;
+	if (!file_sibling (filename, backup, sizeof (backup), ".BAK")) return FALSE;
+	existing = fopen (filename, "rb");
+	if (existing) { fclose (existing); had_original = TRUE; }
+	else if (errno != ENOENT) return FALSE;
+	if (had_original)
+	{
+		if (remove (backup) != 0 && errno != ENOENT) return FALSE;
+		if (rename (filename, backup) != 0) return FALSE;
+	}
+	if (rename (temporary, filename) != 0)
+	{
+		if (had_original) rename (backup, filename);
+		return FALSE;
+	}
+	if (had_original && remove (backup) != 0 && errno != ENOENT) return FALSE;
+	return TRUE;
+}
+
 PRIVATE BOOLEAN setup_file_copy (RTMCLASSP module, CONST CHAR *filename)
 {
 	FILE *source, *dest;
@@ -772,7 +810,7 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 	STR128	s, title, filter, header, ext;
 	LONG		x, max_setups = module->max_setups, setup_length = module->setup_length;
 	LONG		number;
-	BYTE		*setups;
+	BYTE		*setups, *buffer = NULL;
 				
 	if (filename == NULL)
 	{
@@ -825,7 +863,17 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 							sprintf (title, "%s-Datei wird erstellt", module->object_name);
 							daktstatus (title, module->file_name);
 							module->file_pointer = fopen(module->file_name, "w+b");
-		      			fputs (module->file_version, module->file_pointer);
+							if (!module->file_pointer)
+							{
+								hndl_alert_obj (module, ERR_MFOPEN);
+								close_daktstat ();
+								return FALSE;
+							}
+							if (fputs (module->file_version, module->file_pointer) == EOF)
+							{
+								hndl_alert_obj (module, ERR_MFWRITE);
+								ok = FALSE;
+							}
 		      			for (x = 0; ok && x < max_setups; x++)
 		      			{
 								if (fwrite(module->standard, setup_length, 1, module->file_pointer) != 1)
@@ -837,11 +885,17 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 									set_daktstat((WORD)(x*100/max_setups));
 							} /* for */
 							/* Datei schliessen, Schutz vor Abstürzen */
-							fclose (module->file_pointer);
+							if (fclose (module->file_pointer) != 0) ok = FALSE;
+							module->file_pointer = NULL;
 							if (ok)
 								set_daktstat(100);
+							else
+							{
+								remove (module->file_name);
+								hndl_alert_obj (module, ERR_MFWRITE);
+							}
 							close_daktstat();
-							in = fopen(module->file_name, "r+b");
+							if (ok) in = fopen(module->file_name, "r+b");
 		      			break;
 		      		case 2:
 		      			module->location = SETUPS_INTERN;
@@ -876,16 +930,25 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 							sprintf (title, "%s-Datei wird geladen", module->object_name);
 							daktstatus (title, module->file_name);
 							setups = (BYTE*)module->setups;
+							if (!setups || setup_length <= 0 ||
+							    !(buffer = mem_alloc (max_setups * setup_length)))
+								ok = FALSE;
 							for (x = 0; x < max_setups; x+=20)
 							{
 								set_daktstat((WORD)(x*100/max_setups));
 								number = min(20, max_setups-x);
-								fread(setups + x * setup_length, setup_length, number, in);
+								if (!ok || fread(buffer + x * setup_length, setup_length, number, in) != number)
+								{ ok = FALSE; break; }
 							} /* for */
-							/* fread(module->setups, module->setup_length, max_setups, in); */
-							set_daktstat(100);
+							if (ok)
+							{
+								mem_lmove (setups, buffer, max_setups * setup_length);
+								set_daktstat(100);
+							}
+							else hndl_alert_obj (module, ERR_MFREAD);
+							if (buffer) mem_free (buffer);
 						} /* if */
-						module->ram_modified = FALSE;
+						if (ok) module->ram_modified = FALSE;
 						fclose(in);
 						module->file_status &= ~FILE_OPENED;
 						close_daktstat();
@@ -904,6 +967,11 @@ GLOBAL BOOLEAN	load_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 		} /* if */
 	} /* if */
 
+	if (ok && module->location == SETUPS_EXTERN && !in)
+	{
+		hndl_alert_obj (module, ERR_MFOPEN);
+		ok = FALSE;
+	}
 	return (ok);
 } /* load_obj */
 
@@ -911,7 +979,7 @@ GLOBAL BOOLEAN	save_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 {
 	BOOLEAN	ok = TRUE; 
 	FILE		*out;
-	STR128	s, title, filter, ext, old_name;
+	STR128	s, title, filter, ext, old_name, temporary;
 	LONG		x, max_setups = module->max_setups, setup_length = module->setup_length;
 	LONG		number;
 	BYTE		*setups;
@@ -946,23 +1014,36 @@ GLOBAL BOOLEAN	save_obj	(RTMCLASSP module, STR128 filename, BOOLEAN fileselect)
 		switch (module->location)
 		{
 			case SETUPS_INTERN:
-				out = fopen(module->file_name, "r+b"); 
+				if (!file_sibling (module->file_name, temporary, sizeof (temporary), ".TMP"))
+				{ hndl_alert_obj (module, ERR_MFOPEN); ok = FALSE; break; }
+				if (max_setups > 0 && (!module->setups || setup_length <= 0))
+				{ hndl_alert_obj (module, ERR_MFWRITE); ok = FALSE; break; }
+				out = fopen(temporary, "w+b");
 				if(out != 0)
 				{
 					sprintf (title, "%s-Datei wird gespeichert ...", module->object_name);
 					daktstatus (title, module->file_name);
-					fputs(module->file_version, out);
+					if (fputs(module->file_version, out) == EOF) ok = FALSE;
 					setups = (BYTE*)module->setups;
-					for (x = 0; x < max_setups; x+=20)
+					for (x = 0; ok && x < max_setups; x+=20)
 					{
 						set_daktstat((WORD)(x*100/max_setups));
 						number = min(20, max_setups-x);
-						fwrite(setups + x * setup_length, setup_length, number, out);
+						if (fwrite(setups + x * setup_length, setup_length, number, out) != number)
+							ok = FALSE;
 					} /* for */
-					/* fwrite(module->setups, module->setup_length, module->max_setups, out); */
-					set_daktstat(100);
-					module->ram_modified = FALSE;
-					fclose(out);
+					if (fclose(out) != 0) ok = FALSE;
+					if (ok && !replace_file (module->file_name, temporary)) ok = FALSE;
+					if (ok)
+					{
+						set_daktstat(100);
+						module->ram_modified = FALSE;
+					}
+					else
+					{
+						remove (temporary);
+						hndl_alert_obj (module, ERR_MFWRITE);
+					}
 					close_daktstat();
 				} /* if */
 				else

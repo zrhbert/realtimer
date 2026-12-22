@@ -163,7 +163,7 @@ LOCAL  ProjectFn Project3DNeu;
 
 LOCAL  VOID draw_polygon	(DISPOBJP dispobj, POLY_P poly);
 LOCAL  VOID line_3d 			(DISPOBJP dispobj, POS_3D *point1, POS_3D *point2);
-LOCAL  VOID text_3d 			(DISPOBJP dispobj, POS_3D *point, STRING text);
+LOCAL  VOID text_3d 			(DISPOBJP dispobj, POS_3D *point, BYTE *text);
 LOCAL  VOID multiline_3d	(DISPOBJP dispobj, POS_3D *point[], WORD points);
 LOCAL  VOID crosshairs		(DISPOBJP dispobj);
 
@@ -2592,7 +2592,7 @@ LOCAL  VOID line_3d (DISPOBJP dispobj, POS_3D *point1, POS_3D *point2)
 	v_pline( vdi_handle, 2, pxyarray );
 } /* line_3d */
 
-LOCAL  VOID text_3d (DISPOBJP dispobj, POS_3D *point, STRING text)
+LOCAL  VOID text_3d (DISPOBJP dispobj, POS_3D *point, BYTE *text)
 {
 	POINT_2D		p;
 	SPACESTATP	status = &dispobj->status->space;
@@ -3057,7 +3057,7 @@ LOCAL  VOID arrows (DISPOBJP dispobj)
 	SetPoint(w[3], 0,  p, 0);
 	line_3d (dispobj, &w[2], &w[3]);
 	SetPoint(w[4], 0,  0, m);
-	SetPoint(w[4], 0,  0, p);
+	SetPoint(w[5], 0,  0, p);
 	line_3d (dispobj, &w[4], &w[5]);
 	vsl_type(vdi_handle, SOLID);
 	/* Texte */

@@ -414,7 +414,8 @@ invalid:
 
 PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
 {
-    FILE *file;
+    FILE *file = NULL;
+    STR128 temporary;
     LONG count, size = sizeof (SOUNDOBJ);
     SOUNDOBJ data;
     SO_P event, list;
@@ -422,7 +423,9 @@ PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
     if (!status || !status->cue_list) return TRUE;
     list = status->cue_list;
     count = CountSO (list) - 1;
-    file = fopen (filename, "wb");
+    if (!file_sibling (filename, temporary, sizeof (temporary), ".TMP"))
+    { hndl_alert_obj (module, ERR_MFWRITE); return FALSE; }
+    file = fopen (temporary, "wb");
     if (!file) { hndl_alert_obj (module, ERR_MFOPEN); return FALSE; }
     if (fputs ("ED4 CUE V1\n", file) == EOF ||
         fwrite (&count, sizeof (count), 1, file) != 1 ||
@@ -434,10 +437,13 @@ PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
         data.active = FALSE;
         if (fwrite (&data, sizeof (data), 1, file) != 1) goto failure;
     }
-    if (fclose (file) != 0) { hndl_alert_obj (module, ERR_MFWRITE); return FALSE; }
+    if (fclose (file) != 0) goto cleanup;
+    if (!replace_file (filename, temporary)) goto cleanup;
     return TRUE;
 failure:
-    fclose (file);
+    if (file) fclose (file);
+cleanup:
+    remove (temporary);
     hndl_alert_obj (module, ERR_MFWRITE);
     return FALSE;
 }
@@ -2429,9 +2435,10 @@ PRIVATE	RTMCLASSP create (VOID)
         var_set_max(var_module, VAR_SET_ED4, MAXSETUPS);
         refNum				= init_midishare();
         module->special	= (LONG) refNum;
-        modulep[refNum]	= module;
-        if (refNum>0)
-            InstallFilter(refNum);									/* Midi-Input-Filter einbauen */	
+        if (register_midi_module (modulep, refNum, module))
+        {
+            InstallFilter(refNum);
+        }
         init_messages(module);
         
         ed4_module = module;	/* globaler Zeiger auf ED4-Modulparameter */
@@ -2471,7 +2478,7 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
     if (status && status->cue_list)
     {
         cue_filename (cues);
-        save_cues (module, cues);
+        if (!save_cues (module, cues)) return;
         header = status->cue_list;
         while (header->next != header) DestroySO (header->next);
         DestroySO (header);
@@ -2480,10 +2487,9 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
     if (msh_available)
     {
         refNum = (SHORT)module->special;
-        if (refNum > 0 && refNum < MAXMSAPPLS && modulep[refNum] == module)
+        if (unregister_midi_module (modulep, refNum, module))
         {
             refNums[1] = 0;
-            modulep[refNum] = NULL;
             MidiClose (refNum);				/* abmelden	*/
         } /* if */
         

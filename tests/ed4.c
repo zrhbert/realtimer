@@ -68,6 +68,7 @@ int test_ed4 (FILE *out)
     VOL_ALL current_volumes = {0}, previous_volumes = {0};
     OBJECT *properties;
     SOUNDOBJ edited = {0};
+    STR128 old_path;
     int failures = 0;
 
     module.status = &status;
@@ -308,6 +309,15 @@ int test_ed4 (FILE *out)
     }
     progress_calls = destroyed = 0;
     status.cue_list = &header;
+    strcpy (old_path, setup_path);
+    strcpy (setup_path, "NOEXIST\\");
+    destroy_mod (&module);
+    if (status.cue_list != &header || destroyed)
+    {
+        fputs ("FAIL ED4 shutdown preserves cues when saving fails\n", out);
+        failures++;
+    }
+    strcpy (setup_path, old_path);
     destroy_mod (&module);
     if (progress_calls || destroyed != 1)
     {

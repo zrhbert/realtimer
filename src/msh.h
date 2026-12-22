@@ -19,6 +19,8 @@
 /****** DEFINES **************************************************************/
 
 #define MAXMSAPPLS 64					/* Max. Anzahl MidiShare Applikationen */
+GLOBAL BOOLEAN register_midi_module (struct rtmclass **modules, SHORT ref, struct rtmclass *module);
+GLOBAL BOOLEAN unregister_midi_module (struct rtmclass **modules, SHORT ref, struct rtmclass *module);
 
 enum rtmprivate {
 	typeRTMPosit = typePrivate,		/* Positionieren auf RTM internen Zeitpunkt */

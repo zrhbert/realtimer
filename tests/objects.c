@@ -430,6 +430,11 @@ int test_setup_files (FILE *out)
 	RTMCLASS owner = {0};
 	EDIT active = {0}, editing = {0};
 	SETUP active_setup = {0}, editing_setup = {0}, standard = {0};
+	SETUP internal[4] = {0};
+	RTMCLASSP registered[MAXMSAPPLS] = {0};
+	FILE *file;
+	STR128 temporary, backup;
+	char value[4];
 	WORD failures = 0;
 	remove ("SETFILE.TST");
 	standard.dummy = (VOID *)3L;
@@ -473,5 +478,91 @@ int test_setup_files (FILE *out)
 	}
 	if (owner.file_pointer && (owner.file_status & FILE_OPENED)) fclose (owner.file_pointer);
 	remove ("SETFILE.TST");
+	if (register_midi_module (registered, -1, &owner) ||
+	    register_midi_module (registered, 0, &owner) ||
+	    register_midi_module (registered, MAXMSAPPLS, &owner) ||
+	    !register_midi_module (registered, 1, &owner) || registered[1] != &owner ||
+	    unregister_midi_module (registered, -1, &owner) ||
+	    !unregister_midi_module (registered, 1, &owner) || registered[1])
+	{
+		fputs ("FAIL MIDI module registration rejects invalid references\n", out);
+		failures++;
+	}
+	remove ("SETIN.TST");
+	owner.location = SETUPS_INTERN;
+	owner.file_status = 0;
+	owner.file_pointer = NULL;
+	owner.setups = internal;
+	owner.ram_modified = TRUE;
+	strcpy (owner.file_name, "SETIN.TST");
+	internal[1].dummy = (VOID *)11L;
+	if (!save_obj (&owner, NULL, FALSE) || owner.ram_modified)
+	{
+		fputs ("FAIL internal setup save creates a missing file\n", out);
+		failures++;
+	}
+	internal[1].dummy = (VOID *)22L;
+	if (!load_obj (&owner, NULL, FALSE) || (LONG)internal[1].dummy != 11)
+	{
+		fputs ("FAIL internal setup load restores saved data\n", out);
+		failures++;
+	}
+	file = fopen ("SETIN.TST", "wb");
+	if (file)
+	{
+		fputs (owner.file_version, file);
+		fputc ('x', file);
+		fclose (file);
+	}
+	internal[1].dummy = (VOID *)33L;
+	owner.ram_modified = TRUE;
+	if (load_obj (&owner, NULL, FALSE) || (LONG)internal[1].dummy != 33 || !owner.ram_modified)
+	{
+		fputs ("FAIL truncated internal setup load preserves current data\n", out);
+		failures++;
+	}
+	remove ("SETIN.TST");
+	remove ("SETREP.TST");
+	remove ("SETREP.TMP");
+	remove ("SETREP.BAK");
+	file = fopen ("SETREP.TST", "wb");
+	if (file) { fputs ("old", file); fclose (file); }
+	if (replace_file ("SETREP.TST", "MISSING.TMP"))
+	{
+		fputs ("FAIL file replacement accepts a missing temporary file\n", out);
+		failures++;
+	}
+	file = fopen ("SETREP.TST", "rb");
+	if (!file || !fgets (value, sizeof (value), file) || strcmp (value, "old") != 0)
+	{
+		fputs ("FAIL failed file replacement restores the original\n", out);
+		failures++;
+	}
+	if (file) fclose (file);
+	file = fopen ("SETREP.TMP", "wb");
+	if (file) { fputs ("new", file); fclose (file); }
+	if (!replace_file ("SETREP.TST", "SETREP.TMP"))
+	{
+		fputs ("FAIL successful file replacement\n", out);
+		failures++;
+	}
+	file = fopen ("SETREP.TST", "rb");
+	if (!file || !fgets (value, sizeof (value), file) || strcmp (value, "new") != 0)
+	{
+		fputs ("FAIL successful file replacement installs new contents\n", out);
+		failures++;
+	}
+	if (file) fclose (file);
+	if (!file_sibling ("SETREP.TST", temporary, sizeof (temporary), ".TMP") ||
+	    strcmp (temporary, "SETREP.TMP") != 0 ||
+	    !file_sibling ("SETREP.TST", backup, sizeof (backup), ".BAK") ||
+	    strcmp (backup, "SETREP.BAK") != 0)
+	{
+		fputs ("FAIL setup replacement sibling filenames\n", out);
+		failures++;
+	}
+	remove ("SETREP.TST");
+	remove ("SETREP.TMP");
+	remove ("SETREP.BAK");
 	return failures;
 }

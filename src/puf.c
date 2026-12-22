@@ -2628,9 +2628,10 @@ PRIVATE	RTMCLASSP create (VOID)
 		timeline_extent (window, status);
 		refNum				= init_midishare();
 		module->special	= (LONG) refNum;
-		modulep[refNum]	= module;
-		if (refNum>0)
-			InstallFilter(refNum);									/* Midi-Input-Filter einbauen */	
+		if (register_midi_module (modulep, refNum, module))
+		{
+			InstallFilter(refNum);
+		}
 		init_messages(module);
 
 		/* Initialisierung auf erstes Setup */
@@ -2656,16 +2657,11 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
 	PUFEVP	event, header;
 	WORD row, lane;
 		
-	if (msh_available)
+	refNum = (SHORT)module->special;
+	if (msh_available && unregister_midi_module (modulep, refNum, module))
 	{
-		for (refNum = 0; module != modulep[refNum]; refNum++);
-	
-		if (refNum > 0)
-		{
-			refNums[instance_count--] = 0;
-			MidiClose (refNum);				/* abmelden	*/
-		} /* if */
-		
+		if (instance_count > 0) refNums[instance_count--] = 0;
+		MidiClose (refNum);
 	} /* if */
 	sprintf (s, "%ld Events werden freigegeben ...", status->max_events);
 	daktstatus(" PUF-Terminierung ", s);

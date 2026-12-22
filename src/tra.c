@@ -1850,9 +1850,10 @@ PRIVATE RTMCLASSP create (VOID)
 		module->window		= window;
 		refNum				= init_midishare();
 		module->special	= (LONG) refNum;
-		modulep[refNum]	= module;
-		if (refNum>0)
-			InstallFilter(refNum);									/* Midi-Input-Filter einbauen */	
+		if (register_midi_module (modulep, refNum, module))
+		{
+			InstallFilter(refNum);
+		}
 		
 		tra_module = module;
 		init_mtc (module);
@@ -1908,15 +1909,11 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
 
 	restore_click_sound (TRUE);
 	
-	if (msh_available)
+	refNum = (SHORT)module->special;
+	if (msh_available && unregister_midi_module (modulep, refNum, module))
 	{
-		for (refNum = 0; module != modulep[refNum]; refNum++);
-	
-		if (refNum > 0)
-		{
-			refNums[instance_count--] = 0;
-			MidiClose (refNum);				/* abmelden	*/
-		} /* if */
+		if (instance_count > 0) refNums[instance_count--] = 0;
+		MidiClose (refNum);
 	} /* if */
 	
 	destroy_obj (module);	/* weiter mit Standard-Routine */

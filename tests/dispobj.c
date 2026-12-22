@@ -1,5 +1,40 @@
 #include "../src/dispobj.c"
 
+static POS_3D axis_points[12];
+static WORD axis_count;
+
+static VOID axis_project (DISPOBJP dispobj, POS_3DP point, POINT_2DP projected)
+{
+	if (axis_count < 12) axis_points[axis_count++] = *point;
+	projected->x = projected->y = 70;
+}
+
+static int test_axis_arrows (FILE *out, DISPOBJP object)
+{
+	SPACESTATP state = &object->status->space;
+	ProjectFn *previous = state->projection;
+	WORD i, p;
+	int failures = 0;
+	state->projection = axis_project;
+	for (i = 0; i < 2; i++)
+	{
+		state->inside = i;
+		p = state->inside ? MAXDOKOOR / 3 : MAXDOKOOR;
+		axis_count = 0;
+		arrows (object);
+		if (axis_count != 12 || axis_points[4].x != 0 || axis_points[4].y != 0 ||
+		    axis_points[4].z != -p || axis_points[5].x != 0 || axis_points[5].y != 0 ||
+		    axis_points[5].z != p || axis_points[10].z != -p || axis_points[11].z != p)
+		{
+			fputs ("FAIL 3D Z-axis arrow endpoints and labels\n", out);
+			failures++;
+		}
+	}
+	state->projection = previous;
+	state->inside = FALSE;
+	return failures;
+}
+
 static WORD space_pixel (WORD x, WORD y)
 {
 	WORD pixel, color;
@@ -87,6 +122,7 @@ static int test_top_view (FILE *out)
 	object->set_uni (object, DOUniSpaceCrosshair, 1);
 	object->set_uni (object, DOUniSpaceDisplay, 2);
 	state = &object->status->space;
+	failures += test_axis_arrows (out, object);
 	state->position[0].x = 70;
 	state->position[0].y = 40;
 	state->position[0].z = 60;

@@ -233,6 +233,8 @@ GLOBAL BOOLEAN 	showhelp_obj		_((struct window* window, WORD icon));
 GLOBAL BOOLEAN 	help_obj				_((RTMCLASSP module));
 GLOBAL BOOLEAN		load_obj				_((RTMCLASSP module, STR128 filename, BOOLEAN fileselect));
 GLOBAL BOOLEAN		save_obj				_((RTMCLASSP module, STR128 filename, BOOLEAN fileselect));
+GLOBAL BOOLEAN file_sibling (CONST CHAR *filename, CHAR *sibling, WORD size, CONST CHAR *extension);
+GLOBAL BOOLEAN replace_file (CONST CHAR *filename, CONST CHAR *temporary);
 GLOBAL BOOLEAN		test_obj				_((RTMCLASSP module, WORD action));
 GLOBAL RTMCLASSP	create_obj			_((VOID));
 GLOBAL VOID			destroy_obj			_((RTMCLASSP module));

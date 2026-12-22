@@ -3,6 +3,7 @@
 
 #include "../src/import.h"
 #include "../src/msh_unit.h"
+#include "../src/midikern.c"
 
 #define IKBD_STATUS (*(volatile unsigned char *)0xfffffc00UL)
 #define IKBD_DATA   (*(volatile unsigned char *)0xfffffc02UL)
@@ -18,6 +19,85 @@ static volatile long timed_task_date, timed_task_now;
 static volatile short timed_task_done;
 static volatile short repeat_task_count, repeat_task_done;
 static volatile short repeat_task_slow, repeat_task_failed;
+
+static int test_midi_wire (FILE *out)
+{
+	MidiEvPtr event;
+	TFilter filter = {0};
+	MKAPP receiver = {0};
+	short i, start;
+	int failures = 0;
+
+	mk_enter ();
+	mk_txw = mk_txr = 0;
+	receiver.filter = &filter;
+	AcceptBit (filter.evType, typeQuarterFrame);
+	AcceptBit (filter.port, 200);
+	AcceptBit (filter.channel, 0);
+	event = mk_new_ev (typeQuarterFrame);
+	if (!event)
+	{
+		fputs ("FAIL allocating MIDI quarter-frame event\n", out);
+		mk_leave ();
+		return 1;
+	}
+	Port (event) = 200;
+	Chan (event) = 7;
+	Pitch (event) = 5;
+	Vel (event) = 10;
+	if ((unsigned char) EvType (event) != typeQuarterFrame || !mk_filter_ok (&receiver, event))
+	{
+		fputs ("FAIL MIDI quarter-frame type or system-common channel filter\n", out);
+		failures++;
+	}
+	mk_wire_out (event);
+	if (mk_txw != 2 || mk_tx[0] != 0xf1 || mk_tx[1] != 0x5a)
+	{
+		fputs ("FAIL MIDI quarter-frame wire output\n", out);
+		failures++;
+	}
+	mk_free_ev (event);
+	mk_txw = mk_txr = 0;
+	event = mk_new_ev (typeNote);
+	if (!event)
+	{
+		fputs ("FAIL allocating MIDI note event\n", out);
+		mk_leave ();
+		return failures + 1;
+	}
+	Chan (event) = 3;
+	Pitch (event) = 60;
+	Vel (event) = 100;
+	Dur (event) = 50;
+	mk_wire_out (event);
+	if (mk_txw != 3 || mk_tx[0] != 0x93 || mk_tx[1] != 60 || mk_tx[2] != 100 ||
+	    mk_note_count != 1)
+	{
+		fputs ("FAIL MIDI note-on or note-off scheduling\n", out);
+		failures++;
+	}
+	start = mk_txw;
+	mk_note_service ();
+	if (mk_txw != start)
+	{
+		fputs ("FAIL MIDI note-off sent before its duration\n", out);
+		failures++;
+	}
+	for (i = 0; i < MK_NOTE_OFFS; i++)
+		if (mk_notes[i].active) mk_notes[i].date = mk_time;
+	mk_note_due = mk_time;
+	mk_note_service ();
+	if (mk_txw != start + 3 || mk_tx[start] != 0x83 || mk_tx[start + 1] != 60 ||
+	    mk_tx[start + 2] != 0 || mk_note_count)
+	{
+		fputs ("FAIL MIDI note-off channel, pitch, velocity or release\n", out);
+		failures++;
+	}
+	mk_free_ev (event);
+	mk_txw = mk_txr = 0;
+	mk_leave ();
+	return failures;
+}
 
 static long read_hz200 (void)
 {
@@ -93,6 +173,7 @@ int test_midikern (FILE *out)
 		fputs ("FAIL starting MIDI kernel for interrupt regression\n", out);
 		return 1;
 	}
+	failures += test_midi_wire (out);
 	source = MidiOpen ("IRQ test");
 	if (source <= 0)
 	{
@@ -181,6 +262,33 @@ int test_midikern (FILE *out)
 			fprintf (out, "FAIL idle MIDI timer rate: %d ticks in 200 ms\n",
 			         idle_ticks);
 			failures++;
+		}
+
+		{
+			MidiEvPtr note = MidiNewEv (typeNote);
+			long start = MidiGetTime (), hz = Supexec (read_hz200);
+			MidiConnect (source, 0, TRUE);
+			if (!note)
+			{
+				fputs ("FAIL allocating timed MIDI note-off event\n", out);
+				failures++;
+			}
+			else
+			{
+				Chan (note) = 2;
+				Pitch (note) = 61;
+				Vel (note) = 90;
+				Dur (note) = 50;
+				MidiSendIm (source, note);
+				for (remaining = 10000000L; remaining > 0 && mk_note_count &&
+				     Supexec (read_hz200) - hz < 100; remaining--) { }
+				if (mk_note_count || MidiGetTime () - start < 40)
+				{
+					fputs ("FAIL MIDI note-off did not wake the idle timer\n", out);
+					failures++;
+				}
+			}
+			MidiConnect (source, 0, FALSE);
 		}
 
 		/* Scheduling from idle restores 1 kHz and stays there while tasks recur. */

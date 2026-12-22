@@ -45,6 +45,21 @@
 #include "export.h"
 #include "msh.h"							/* Deklarationen für RTM-MidiShare Library */
 
+GLOBAL BOOLEAN register_midi_module (RTMCLASSP *modules, SHORT ref, RTMCLASSP module)
+{
+	if (!modules || !module || ref <= 0 || ref >= MAXMSAPPLS) return FALSE;
+	modules[ref] = module;
+	return TRUE;
+}
+
+GLOBAL BOOLEAN unregister_midi_module (RTMCLASSP *modules, SHORT ref, RTMCLASSP module)
+{
+	if (!modules || !module || ref <= 0 || ref >= MAXMSAPPLS || modules[ref] != module)
+		return FALSE;
+	modules[ref] = NULL;
+	return TRUE;
+}
+
 /* VARIABLES *******************************************************************/
 LOCAL SHORT	refpuf = 0,		/* MidiShare Referenz des Puffersequenzers */
 				reftra = 0,

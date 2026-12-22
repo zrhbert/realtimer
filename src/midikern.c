@@ -49,6 +49,7 @@
 #define MK_MAX_TASKS_PER_TICK 64   /* runaway brake                         */
 #define MK_MAX_RX_PER_TICK    128
 #define MK_SYSEX_MAX  256          /* longest accepted incoming sysex       */
+#define MK_NOTE_OFFS 64
 
 /* MFP Timer A: 2457600 / 10 / 246 = 999.024 Hz. The ~0.0976% shortfall is
 	almost exactly 1/1024, so every 1024th tick advances the clock by 2 ms. */
@@ -120,6 +121,13 @@ typedef struct
 	long            dtCount;
 } MKAPP;
 
+typedef struct
+{
+	unsigned long date;
+	unsigned char status, pitch;
+	Boolean active;
+} MKNOTE;
+
 /****** VARIABLES ************************************************************/
 
 static MKCELL  mk_pool [MK_CELLS];
@@ -146,6 +154,9 @@ volatile unsigned short        mk_txw, mk_txr;
 static volatile unsigned char  mk_rx [MK_RXLEN];
 volatile unsigned short        mk_rxw, mk_rxr;
 static volatile short mk_tx_irq_enabled;
+static MKNOTE mk_notes [MK_NOTE_OFFS];
+static volatile short mk_note_count;
+static volatile unsigned long mk_note_due;
 
 _Static_assert (offsetof (TMidiEv, date) == 4, "ISR fast path reads date at 4");
 
@@ -219,7 +230,7 @@ static void mk_release (MKCELL *c)
 
 /****** EVENTS ***************************************************************/
 
-#define MK_IS_PRIVATE(t) ((t) >= typePrivate && (t) < 128)
+#define MK_IS_PRIVATE(t) (((t) >= typePrivate && (t) < 128) || (t) == typeProcess || (t) == typeDProcess)
 #define MK_IS_SEX(t)     ((t) == typeSysEx || (t) == typeStream)
 
 static MidiEvPtr mk_new_ev (short type)
@@ -338,7 +349,7 @@ static void mk_set_timer_rate_sup (short slow)
 	if (mk_timerc_mode) return;          /* Timer C keeps its 1 ms rate      */
 	__asm__ volatile ("move.w %%sr,%0\n\tori.w #0x0600,%%sr"
 	                  : "=d" (sr) : : "cc", "memory");
-	if (slow && (mk_busy || mk_pending || mk_tasks ||
+	if (slow && (mk_busy || mk_pending || mk_tasks || mk_note_count ||
 	             mk_rxr != mk_rxw))
 		slow = FALSE;
 	if (mk_timer_slow != slow)
@@ -353,7 +364,7 @@ static void mk_set_timer_rate_sup (short slow)
 
 static void mk_update_timer_rate_sup (void)
 {
-	short slow = !mk_busy && !mk_pending && !mk_tasks &&
+	short slow = !mk_busy && !mk_pending && !mk_tasks && !mk_note_count &&
 	             mk_rxr == mk_rxw;
 	mk_set_timer_rate_sup (slow);
 } /* mk_update_timer_rate_sup */
@@ -435,6 +446,56 @@ static long mk_midisys (void)
 	return 0;
 } /* mk_midisys */
 
+static Boolean mk_schedule_note_off (MidiEvPtr e)
+{
+	short i;
+	unsigned long date = (unsigned long) mk_time + (e->info.note.dur > 0 ? e->info.note.dur : 0);
+	if (!e->info.note.vel) return TRUE;
+	for (i = 0; i < MK_NOTE_OFFS; i++)
+		if (!mk_notes[i].active)
+		{
+			mk_notes[i].date = date;
+			mk_notes[i].status = 0x80 | (e->chan & 15);
+			mk_notes[i].pitch = e->info.note.pitch;
+			mk_notes[i].active = TRUE;
+			if (!mk_note_count || date < mk_note_due) mk_note_due = date;
+			mk_note_count++;
+			if (mk_timer_slow)
+			{
+				if (mk_irq_depth) mk_set_timer_fast_sup ();
+				else Supexec (mk_set_timer_fast_sup);
+			}
+			return TRUE;
+		}
+	return FALSE;
+}
+
+static void mk_note_service (void)
+{
+	short i;
+	unsigned long due = 0;
+	Boolean pending = FALSE;
+	for (i = 0; i < MK_NOTE_OFFS; i++)
+	{
+		MKNOTE *note = &mk_notes[i];
+		if (!note->active) continue;
+		if (note->date <= (unsigned long) mk_time && mk_tx_room () >= 3)
+		{
+			mk_tx_put (note->status);
+			mk_tx_put (note->pitch);
+			mk_tx_put (0);
+			note->active = FALSE;
+			mk_note_count--;
+		}
+		else if (!pending || note->date < due)
+		{
+			pending = TRUE;
+			due = note->date;
+		}
+	}
+	if (pending) mk_note_due = due;
+}
+
 static void mk_wire_out (MidiEvPtr e)
 {
 	unsigned char status = 0, d [2];
@@ -443,7 +504,7 @@ static void mk_wire_out (MidiEvPtr e)
 
 	switch (e->evType)
 	{
-		case typeNote:                       /* approximated as KeyOn       */
+		case typeNote:
 		case typeKeyOn:      status = 0x90 | chan; d[0] = e->info.note.pitch; d[1] = e->info.note.vel; ndata = 2; break;
 		case typeKeyOff:     status = 0x80 | chan; d[0] = e->info.note.pitch; d[1] = e->info.note.vel; ndata = 2; break;
 		case typeKeyPress:   status = 0xA0 | chan; d[0] = e->info.data[0]; d[1] = e->info.data[1]; ndata = 2; break;
@@ -488,6 +549,7 @@ static void mk_wire_out (MidiEvPtr e)
 	} /* switch */
 
 	if (mk_tx_room () < 1 + ndata) return;
+	if (e->evType == typeNote && !mk_schedule_note_off (e)) return;
 	mk_tx_put (status);
 	if (ndata > 0) mk_tx_put (d[0]);
 	if (ndata > 1) mk_tx_put (d[1]);
@@ -716,6 +778,8 @@ static void mk_service (void)
 		transmit is handled separately by the system's MIDI interrupt. */
 	mk_run_tasks ();
 	mk_parse_input ();
+	mk_note_service ();
+	mk_kick_tx ();
 } /* mk_service */
 
 /****** TIMER INTERRUPT ******************************************************/
@@ -781,6 +845,12 @@ void mk_timer_tick (void)
 	"move.w mk_rxr,%d0\n\t" \
 	"cmp.w mk_rxw,%d0\n\t" \
 	"bne.s 5f\n\t" \
+	"tst.w mk_note_count\n\t" \
+	"beq.s 10f\n\t" \
+	"move.l mk_note_due,%d0\n\t" \
+	"cmp.l mk_time,%d0\n\t" \
+	"bls.s 5f\n" \
+	"10:\n\t" \
 	"move.l mk_tasks,%d0\n\t" \
 	"beq.s 9f\n\t" \
 	"move.l %a0,-(%sp)\n\t" \
@@ -1341,6 +1411,9 @@ short MidiInternalStart (void)
 	mk_irq_depth = 0;
 	mk_tx_irq_enabled = FALSE;
 	mk_txw = mk_txr = mk_rxw = mk_rxr = 0;
+	memset (mk_notes, 0, sizeof (mk_notes));
+	mk_note_count = 0;
+	mk_note_due = 0;
 	mk_in_status = 0; mk_in_have = mk_in_need = 0; mk_in_sysex = NULL;
 
 	/* MIDI input: hook the system midivec */

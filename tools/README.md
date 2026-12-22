@@ -229,6 +229,8 @@ The transport bar buttons need the mouse, so the TRA window also reacts
 to **Ctrl+Space** (play / stop) and **Ctrl+R** (record on / off), which
 the tool can send: `key ctrl+space`. The internal MIDI kernel supplies the
 playback clock; a resident MidiShare program is not required.
+MIDI quarter-frame messages are passed through, and timed notes emit a Note
+Off at the end of their duration.
 
 The transport's **C** shortcut toggles the Atari speaker click. It sounds
 while playing at 120 BPM in 4/4, with a higher first beat. The click uses
@@ -255,7 +257,8 @@ default) and MAA; Apply activates the selected source and it is saved in the
 setup preset. ED4 setup presets use `SETUPS/DEFAULT.ED4`.
 The cue list is stored separately
 in `SETUPS/ED4.CUE`, loaded at startup when present and saved on normal exit
-or through the module's Save command. MIDI output follows the configured CMI
+or through the module's Save command. Cue and RAM-backed setup saves replace
+the previous file only after writing successfully. MIDI output follows the configured CMI
 ports/channels and transport synchronization follows the PUF/TRA toggle.
 MAE is enabled at startup and supplies ED4's live X/Y/Z controls from its
 configured serial mouse port.
