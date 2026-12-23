@@ -56,7 +56,7 @@
 #define YUNITS 1                        /* Y-Einheiten für Scrolling */
 #define INITX  ( 2 * gl_wbox)           /* X-Anfangsposition */
 #define INITY  ( 6 * gl_hbox)           /* Y-Anfangsposition */
-#define INITW  (57 * gl_wbox)           /* Anfangsbreite in Pixel */
+#define INITW  (70 * gl_wbox)           /* Anfangsbreite in Pixel */
 #define INITH  (20 * gl_hbox)           /* Anfangshöhe in Pixel */
 #define MILLI  100							/* Millisekunden für Zeitablauf */
 
@@ -588,6 +588,7 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 		if (new) {
 			dispobj->new	= TRUE;
 			dispobj->set_uni (dispobj, DOUniSOEvent, (LONG)&status->event);
+			dispobj->set_uni (dispobj, DOUniSOSelected, status->event.sequence == ed4_selected_cue ());
 			ComputeWorkDO (window, obj_number, &work);
 			dispobj->set_work (dispobj, &work);
 		} /* if new */
@@ -688,7 +689,8 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 		window->finished  = wi_finished_mod;
 		
 		sprintf (window->name, ec4_text [FEC4N].ob_spec.free_string);
-		sprintf (window->info, "   Cue-Time     Entry-Time    Exit-Time   Spd  Ch Vol   X    Y  ");
+		sprintf (window->info, "%-4s %-12s %-12s %-12s %-5s %-3s %-4s %-5s %-5s",
+		         "ID", "Cue-Time", "Entry-Time", "Exit-Time", "Spd", "Ch", "Vol", "X", "Y");
 	} /* if */
 	
 	return (window);                      /* Fenster zurückgeben */

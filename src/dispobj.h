@@ -132,7 +132,8 @@ enum DispObjParTypeSpace
 
 enum DispObjParUniSO
 {
-	DOUniSOEvent = NumDOParUni
+	DOUniSOEvent = NumDOParUni,
+	DOUniSOSelected
 /*
 	DOUniSOCueTime = NumDOParUni,
 	DOUniSOEntryTime,
@@ -237,6 +238,7 @@ typedef struct soundobjstatus {
 	LONGSTR		text;				/* Der fertige String */
 	WORD			fontsize;		/* Zeichengroesse fÅr Beschriftung */
 	SOUNDOBJ		event;			/* Ein Sound-Event */
+	BOOLEAN selected;
 } SOUNDOBJSTATUS;
 
 typedef struct spacestatus *SPACESTATP;

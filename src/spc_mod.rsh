@@ -34,15 +34,15 @@ static TEDINFO rs_tedinfo[] =
   "\0",
   "\0",
   IBM  , 0, TE_CNTR , 0x1180, 0, -1, 66, 1,
-  "100%",
-  "\0",
-  "\0",
-  IBM  , 0, TE_CNTR , 0x0140, 0, 0, 5, 1,
   "0%",
   "\0",
   "\0",
+  IBM  , 0, TE_CNTR , 0x0140, 0, 0, 5, 1,
+  "",
+  "\0",
+  "\0",
   IBM  , 0, TE_CNTR , 0x1180, 0, -1, 3, 1,
-  "100%",
+  "",
   "\0",
   "\0",
   IBM  , 0, TE_CNTR , 0x1180, 0, -1, 5, 1,
@@ -117,23 +117,23 @@ static OBJECT rs_object[] =
   AKTWORKBOX,       -1,       -1, G_BOXTEXT ,   /* Object 1 AKTTEXT */
   NONE, NORMAL, (LONG)&rs_tedinfo[1],
   0x0001, 0x0800, 0x0447, 0x0801,
-  AKTCANCEL, AKTWORKSLIDER, AKTWORKSLIDER, G_BOX     ,   /* Object 2 AKTWORKBOX */
+  AKTCANCEL, AKTWORKSLIDER, AKTPROZENT, G_BOX     ,   /* Object 2 AKTWORKBOX */
   NONE, NORMAL, (LONG)0x00FF1101L,
   0x0004, 0x0802, 0x0040, 0x0001,
-  AKTWORKBOX, AKTPROZENT, AKTPROZENT, G_BOX     ,   /* Object 3 AKTWORKSLIDER */
+  AKTPROZENT,       -1,       -1, G_BOX     ,   /* Object 3 AKTWORKSLIDER */
   NONE, NORMAL, (LONG)0x00FF1111L,
   0x0000, 0x0000, 0x001C, 0x0001,
-  AKTWORKSLIDER,       -1,       -1, G_TEXT    ,   /* Object 4 AKTPROZENT */
+  AKTWORKBOX,       -1,       -1, G_TEXT    ,   /* Object 4 AKTPROZENT */
   NONE, NORMAL, (LONG)&rs_tedinfo[2],
   0x0006, 0x0000, 0x0004, 0x0001,
-         6,       -1,       -1, G_BUTTON  ,   /* Object 5 AKTCANCEL */
+  AKTLAUFZEIT,       -1,       -1, G_BUTTON  ,   /* Object 5 AKTCANCEL */
   SELECTABLE|EXIT, NORMAL, (LONG)"Abbruch",
   0x001F, 0x0004, 0x000C, 0x0001,
-         7,       -1,       -1, G_BOXTEXT ,   /* Object 6  */
-  NONE, NORMAL, (LONG)&rs_tedinfo[3],
+         7,       -1,       -1, G_IBOX    ,   /* Object 6  */
+  HIDETREE, NORMAL, (LONG)0,
   0x0001, 0x0802, 0x0003, 0x0001,
-  AKTLAUFZEIT,       -1,       -1, G_BOXTEXT ,   /* Object 7  */
-  NONE, NORMAL, (LONG)&rs_tedinfo[4],
+  AKTLAUFZEIT,       -1,       -1, G_IBOX    ,   /* Object 7  */
+  HIDETREE, NORMAL, (LONG)0,
   0x0044, 0x0802, 0x0404, 0x0001,
   AKTERWARTZEIT,       -1,       -1, G_FTEXT   ,   /* Object 8 AKTLAUFZEIT */
   EDITABLE, NORMAL, (LONG)&rs_tedinfo[5],

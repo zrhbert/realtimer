@@ -94,11 +94,20 @@ int test_help (FILE *out)
 	OBJECT *old_tree = aktstat;
 	int failures = 0;
 
+	if (OB_TYPE (rs_trindex[AKTSTAT], 6) != G_IBOX ||
+	    OB_TYPE (rs_trindex[AKTSTAT], 7) != G_IBOX ||
+	    rs_trindex[AKTSTAT][AKTCANCEL].ob_next != AKTLAUFZEIT ||
+	    rs_trindex[AKTSTAT][AKTWORKBOX].ob_tail != AKTPROZENT ||
+	    rs_trindex[AKTSTAT][AKTPROZENT].ob_next != AKTWORKBOX)
+	{
+		fputs ("FAIL progress endpoints cannot draw a static percentage and dynamic text is a bar sibling\n", out);
+		failures++;
+	}
 	begin_init_progress (4);
-	if (progress_percent (0) != 0 || progress_percent (100) != 25 ||
+	if (progress_percent (0) != 0 || progress_percent (100) != 0 ||
 	    progress_module_event ("Initialisierung VAR", "Start") != 1 ||
 	    progress_module_event ("Initialisierung VAR", "Ende") != 2 ||
-	    progress_percent (0) != 25 || progress_percent (50) != 37 ||
+	    progress_percent (0) != 25 || progress_percent (50) != 25 ||
 	    progress_module_event ("Initialisierung VAR", "Ende") != 2 ||
 	    progress_percent (0) != 25)
 	{
@@ -106,9 +115,10 @@ int test_help (FILE *out)
 		failures++;
 	}
 	progress_module_event ("Initialisierung GMI", "Ende");
+	progress_module_event ("Initialisierung VAR", "Ende");
 	if (progress_percent (0) != 50)
 	{
-		fputs ("FAIL initialization module without a separate start\n", out);
+		fputs ("FAIL initialization module without a separate start or duplicate completion\n", out);
 		failures++;
 	}
 	progress_active = FALSE;
@@ -129,14 +139,21 @@ int test_help (FILE *out)
 	progress_window->opened = 1;
 	progress_window->special = (LONG)&progress;
 	progress_clock = 0;
+	progress.started = TRUE;
+	progress.percent = 100;
 	begin_init_progress (21);
+	if (progress.started || progress.percent != 0)
+	{
+		fputs ("FAIL aggregate startup resets an earlier completed progress phase\n", out);
+		failures++;
+	}
 	set_daktstat (100);
-	if (progress.percent != 4 || strcmp (text[1], "4%") != 0)
+	if (progress.percent != 0 || strcmp (text[1], "0%") != 0)
 	{
 		fputs ("FAIL initialization percent is bounded and aggregated\n", out);
 		failures++;
 	}
-	progress_done = 20;
+	progress_done = 21;
 	set_daktstat (100);
 	if (progress.percent != 100 || strcmp (text[1], "100%") != 0 ||
 	    strcmp (text[3], "00:00:00") != 0 ||

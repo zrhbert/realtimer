@@ -361,6 +361,9 @@ static ICONBLK rs_iconblk[] =
     0,   0,  20,   0,  32,  30,   0,  32,  72,   8
 };
 
+static TEDINFO cue_id_ted =
+{ "1", "Nr: ____", "99999999", IBM, 0, TE_CNTR, 0x1180, 0, 0, 9, 9 };
+
 static OBJECT rs_object[] =
 { 
   /******** Tree 0 EC4_MENU ****************************************************/
@@ -494,9 +497,9 @@ static OBJECT rs_object[] =
   0x000D, 0x000D, 0x0008, 0x0002,
   
   /******** Tree 5 EC4_CUE ****************************************************/
-        -1,        1, EC4CUEOK, G_BOX     ,   /* Object 0  */
+        -1,        1, EC4CUELAST, G_BOX     ,   /* Object 0  */
   NONE, NORMAL, (LONG)0x00021101L,
-  0x0000, 0x0000, 0x0455, 0x0810,
+  0x0000, 0x0000, 0x0455, 0x0812,
         21,        2, EC4EXITTIME, G_BOX     ,   /* Object 1  */
   NONE, NORMAL, (LONG)0x00011101L,
   0x0001, 0x0001, 0x0418, 0x0805,
@@ -858,29 +861,38 @@ static OBJECT rs_object[] =
   EDITABLE, NORMAL, (LONG)&rs_tedinfo[70],
   0x0404, 0x0004, 0x0004, 0x0001,
   EC4CUENEXT,       -1,       -1, G_BUTTON  ,   /* Object 121 EC4CUEPREVIOUS */
-  SELECTABLE, NORMAL, (LONG)"~Voriger",
-  0x0001, 0x000E, 0x0409, 0x0002,
+  SELECTABLE, NORMAL, (LONG)"~-",
+  0x0001, 0x000E, 0x0003, 0x0002,
   EC4CUEDELETE,       -1,       -1, G_BUTTON  ,   /* Object 122 EC4CUENEXT */
-  SELECTABLE, NORMAL, (LONG)"~N\204chster",
-  0x040B, 0x000E, 0x0009, 0x0002,
+  SELECTABLE, NORMAL, (LONG)"~+",
+  0x0012, 0x000E, 0x0003, 0x0002,
   EC4CUEINSERT,       -1,       -1, G_BUTTON  ,   /* Object 123 EC4CUEDELETE */
   SELECTABLE, NORMAL, (LONG)"~Delete",
-  0x0016, 0x000E, 0x0009, 0x0002,
+  0x002A, 0x000E, 0x0009, 0x0002,
   EC4CUESTANDARD,       -1,       -1, G_BUTTON  ,   /* Object 124 EC4CUEINSERT */
   SELECTABLE, NORMAL, (LONG)"~Insert",
-  0x0420, 0x000E, 0x0009, 0x0002,
+  0x0034, 0x000E, 0x0009, 0x0002,
   EC4CUEHELP,       -1,       -1, G_BUTTON  ,   /* Object 125 EC4CUESTANDARD */
-  SELECTABLE, NORMAL, (LONG)"~Standard",
-  0x002B, 0x000E, 0x0009, 0x0002,
-  EC4CUECANCEL,       -1,       -1, G_BUTTON  ,   /* Object 126 EC4CUEHELP */
-  SELECTABLE, NORMAL, (LONG)"~Hilfe",
-  0x0435, 0x000E, 0x0009, 0x0002,
+  SELECTABLE, NORMAL, (LONG)"~First",
+  0x0016, 0x000E, 0x0009, 0x0002,
+  EC4CUECANCEL,       -1,       -1, G_FTEXT   ,   /* Object 126 EC4CUEID */
+  EDITABLE, NORMAL, (LONG)&cue_id_ted,
+  0x0004, 0x000E, 0x000E, 0x0002,
   EC4CUEOK,       -1,       -1, G_BUTTON  ,   /* Object 127 EC4CUECANCEL */
   SELECTABLE|EXIT, NORMAL, (LONG)"~Abbruch",
   0x0040, 0x000E, 0x0009, 0x0002,
-         0,       -1,       -1, G_BUTTON  ,   /* Object 128 EC4CUEOK */
-  SELECTABLE|DEFAULT|EXIT|LASTOB, NORMAL, (LONG)"~OK",
-  0x004B, 0x000E, 0x0009, 0x0002,
+  EC4CUESTORE,       -1,       -1, G_BUTTON  ,   /* Object 128 EC4CUEOK */
+  SELECTABLE|DEFAULT|EXIT, NORMAL, (LONG)"~OK",
+  0x004A, 0x000E, 0x0009, 0x0002,
+  EC4CUERECALL,       -1,       -1, G_BUTTON  ,   /* Object 129 EC4CUESTORE */
+  SELECTABLE, NORMAL, (LONG)"~Store",
+  0x0004, 0x0010, 0x0007, 0x0002,
+  EC4CUELAST,       -1,       -1, G_BUTTON  ,   /* Object 130 EC4CUERECALL */
+  SELECTABLE, NORMAL, (LONG)"~Recall",
+  0x000B, 0x0010, 0x0007, 0x0002,
+         0,       -1,       -1, G_BUTTON  ,   /* Object 131 EC4CUELAST */
+  SELECTABLE|LASTOB, NORMAL, (LONG)"~Last",
+  0x0020, 0x000E, 0x0009, 0x0002,
   
   /******** Tree 6 EC4_SETUP ****************************************************/
         -1,        1,       13, G_BOX     ,   /* Object 0 EC4SETUPROOT */
@@ -967,5 +979,5 @@ static OBJECT *rs_trindex[] =
   &rs_object[26],   /* Tree  3 EC4_TEXT */
   &rs_object[29],   /* Tree  4 EC4_INFO */
   &rs_object[40],   /* Tree  5 EC4_CUE  */
-  &rs_object[169]    /* Tree  6 EC4_SETUP */
+  &rs_object[172]    /* Tree  6 EC4_SETUP */
 };

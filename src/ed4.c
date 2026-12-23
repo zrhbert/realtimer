@@ -171,10 +171,13 @@ PRIVATE OBJECT *ed4_raum;
 PRIVATE WINDOWP property_window;
 PRIVATE RTMCLASSP property_module;
 PRIVATE LONG cue_revision;
+PRIVATE LONG next_sequence = 1;
 PRIVATE SO_P property_event;
 PRIVATE SOUNDOBJ property_original;
 PRIVATE VOID (*property_close_previous) (WINDOWP);
 PRIVATE BOOLEAN property_fixed;
+PRIVATE CHAR sequence_label[16];
+PRIVATE CHAR property_before[EC4CUEOK + 1][32];
 
 PRIVATE RTMCLASSP	modulep[MAXMSAPPLS];			/* Zeiger auf Modul-Strukturen */
 PRIVATE WORD		refNums[2];				/* Index 1..max_instances, siehe init_midishare */						/* Referenznummern */
@@ -226,6 +229,7 @@ PRIVATE LONG CountSO (SO_P header);
 PRIVATE SO_P FindSOByTime (LONG location, SO_P header);
 PRIVATE SO_P NextSOByTime (LONG location, SO_P header);
 PRIVATE SO_P PrevSOByTime (LONG location, SO_P header);
+PRIVATE SO_P FindSOBySequence (LONG sequence, SO_P header);
 PRIVATE SO_P InsertSOByTime (LONG location, SO_P event, SO_P header);
 PRIVATE SO_P InsertSOByOwnTime (SO_P event, SO_P header);
 
@@ -315,6 +319,8 @@ PRIVATE SO_P RemoveSO (SO_P event)
 PRIVATE SO_P InsertSO (SO_P prev, SO_P event)
 {
     SO_P next = prev->next;
+    if (!event->sequence) event->sequence = next_sequence++;
+    if (event->sequence >= next_sequence) next_sequence = event->sequence + 1;
     
     /* Event einklinken */
     event->prev	= prev;
@@ -377,7 +383,8 @@ PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename)
 {
     FILE *file;
     STR128 header;
-    LONG count, size, i;
+    LONG count, size, i, saved_next = 1;
+    BOOLEAN legacy;
     SOUNDOBJ data, temporary = {0};
     SO_P event, list, next;
     STAT_P status = module->status;
@@ -385,15 +392,21 @@ PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename)
     list = status->cue_list;
     file = fopen (filename, "rb");
     if (!file) return errno == ENOENT ? TRUE : (hndl_alert_obj (module, ERR_MFOPEN), FALSE);
-    if (!fgets (header, sizeof (header), file) || strcmp (header, "ED4 CUE V1\n") ||
-        fread (&count, sizeof (count), 1, file) != 1 ||
+    if (!fgets (header, sizeof (header), file)) goto invalid;
+    legacy = strcmp (header, "ED4 CUE V1\n") == 0;
+    if (!legacy && strcmp (header, "ED4 CUE V2\n") != 0) goto invalid;
+    if (fread (&count, sizeof (count), 1, file) != 1 ||
         fread (&size, sizeof (size), 1, file) != 1 || count < 0 || count > 10000 ||
-        size != sizeof (SOUNDOBJ))
+        size != (legacy ? sizeof (SOUNDOBJ) - sizeof (LONG) : sizeof (SOUNDOBJ)))
         goto invalid;
+    if (!legacy && (fread (&saved_next, sizeof (saved_next), 1, file) != 1 || saved_next < 1))
+        goto invalid;
+    if (legacy) next_sequence = 1;
     temporary.next = temporary.prev = &temporary;
     for (i = 0; i < count; i++)
     {
-        if (fread (&data, sizeof (data), 1, file) != 1) goto invalid;
+        mem_set (&data, 0, sizeof (data));
+        if (fread (&data, size, 1, file) != 1) goto invalid;
         data.next = data.prev = NULL;
         data.active = FALSE;
         event = CreateCopySO (&data);
@@ -407,6 +420,7 @@ PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename)
         next = RemoveSO (temporary.next);
         InsertSO (list->prev, next);
     }
+    if (saved_next > next_sequence) next_sequence = saved_next;
     return TRUE;
 invalid:
     while (temporary.next && temporary.next != &temporary) DestroySO (temporary.next);
@@ -430,9 +444,10 @@ PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
     { hndl_alert_obj (module, ERR_MFWRITE); return FALSE; }
     file = fopen (temporary, "wb");
     if (!file) { hndl_alert_obj (module, ERR_MFOPEN); return FALSE; }
-    if (fputs ("ED4 CUE V1\n", file) == EOF ||
+    if (fputs ("ED4 CUE V2\n", file) == EOF ||
         fwrite (&count, sizeof (count), 1, file) != 1 ||
-        fwrite (&size, sizeof (size), 1, file) != 1) goto failure;
+        fwrite (&size, sizeof (size), 1, file) != 1 ||
+        fwrite (&next_sequence, sizeof (next_sequence), 1, file) != 1) goto failure;
     for (event = list->next; event != list; event = event->next)
     {
         data = *event;
@@ -474,7 +489,7 @@ PRIVATE SO_P FindSOByTime (LONG location, SO_P header)
     /* Findet letzten Event vor oder auf angegebener Zeit */
     SO_P event, next;
     
-    if (location <= header->cue_time)
+    if (location < header->cue_time)
         return header;
     
     event = header;
@@ -509,6 +524,15 @@ PRIVATE SO_P PrevSOByTime (LONG location, SO_P header)
     
     return event;
 } /* PrevSOByTime */
+
+PRIVATE SO_P FindSOBySequence (LONG sequence, SO_P header)
+{
+    SO_P event;
+    if (sequence <= 0) return header;
+    for (event = header->next; event != header; event = event->next)
+        if (event->sequence == sequence) return event;
+    return header;
+}
 
 PRIVATE SO_P InsertSOByTime (LONG location, SO_P event, SO_P header)
 {
@@ -1344,15 +1368,29 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
             ((ED4_MSG *)msg)->out1 = status->cue_list;
             break;
         case GET_NEXT_EVENT:
-            ((ED4_MSG *)msg)->out1 = *in1 ? NextSOByTime((*in1)->cue_time, status->cue_list) : status->cue_list;
+            if (*in1 && (*in1)->sequence)
+            {
+                tmp = FindSOBySequence ((*in1)->sequence, status->cue_list);
+                ((ED4_MSG *)msg)->out1 = tmp != status->cue_list ? NextSO (tmp) : status->cue_list;
+            }
+            else
+                ((ED4_MSG *)msg)->out1 = status->cue_list->next;
             break;
         case GET_PREV_EVENT:
-            ((ED4_MSG *)msg)->out1 = *in1 ? PrevSOByTime((*in1)->cue_time, status->cue_list) : status->cue_list;
+            if (*in1 && (*in1)->sequence)
+            {
+                tmp = FindSOBySequence ((*in1)->sequence, status->cue_list);
+                ((ED4_MSG *)msg)->out1 = tmp != status->cue_list ? PrevSO (tmp) : status->cue_list;
+            }
+            else
+                ((ED4_MSG *)msg)->out1 = status->cue_list->prev;
             break;
         case MODIFY_EVENT:
             /* Ersetze alten Event durch neuen */
-            tmp = *in1 ? FindSOByTime ((*in1)->cue_time, status->cue_list) : status->cue_list;
-            if (tmp != status->cue_list && tmp->cue_time == (*in1)->cue_time)
+            tmp = *in1 ? FindSOBySequence ((*in1)->sequence, status->cue_list) : status->cue_list;
+            if (tmp == status->cue_list && *in1)
+                tmp = FindSOByTime ((*in1)->cue_time, status->cue_list);
+            if (tmp != status->cue_list && (tmp->sequence == (*in1)->sequence || tmp->cue_time == (*in1)->cue_time))
             {
                 RemoveSO (tmp);
                 CopySO (tmp, *in1);
@@ -1364,12 +1402,14 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
             if (*in1)
             {
                 tmp = CreateCopySO (*in1);
-                if (tmp) { ComputeSOTimes (tmp); InsertSOByOwnTime(tmp, status->cue_list); }
+                if (tmp) { tmp->sequence = 0; ComputeSOTimes (tmp); InsertSOByOwnTime(tmp, status->cue_list); }
             }
             break;
         case DELETE_EVENT:
-            tmp = *in1 ? FindSOByTime ((*in1)->cue_time, status->cue_list) : status->cue_list;
-            if (tmp != status->cue_list && tmp->cue_time == (*in1)->cue_time)
+            tmp = *in1 ? FindSOBySequence ((*in1)->sequence, status->cue_list) : status->cue_list;
+            if (tmp == status->cue_list && *in1)
+                tmp = FindSOByTime ((*in1)->cue_time, status->cue_list);
+            if (tmp != status->cue_list && (tmp->sequence == (*in1)->sequence || tmp->cue_time == (*in1)->cue_time))
             {
                 DestroySO(tmp);
             }
@@ -1582,6 +1622,19 @@ PUBLIC BOOLEAN	set_setnr_setup	(RTMCLASSP module, LONG setupnr)
 PRIVATE VOID property_set (OBJECT *tree, SO_P event)
 {
     WORD signal, offset = EC4SIG3 - EC4SIG2;
+    WORD i;
+    BOOLEAN draw = property_window && property_window->opened && property_window->object == tree;
+    if (draw)
+        for (i = 0; i <= EC4CUEOK; i++)
+        {
+            property_before[i][0] = 0;
+            if (OB_TYPE (tree, i) == G_FTEXT || OB_TYPE (tree, i) == G_FBOXTEXT ||
+                OB_TYPE (tree, i) == G_TEXT || OB_TYPE (tree, i) == G_BOXTEXT)
+                if (tree[i].ob_spec.tedinfo->te_ptext)
+                    snprintf (property_before[i], sizeof (property_before[i]), "%s", tree[i].ob_spec.tedinfo->te_ptext);
+        }
+    snprintf (sequence_label, sizeof (sequence_label), "%ld", event->sequence);
+    set_ptext (tree, EC4CUEID, sequence_label);
     SetPTime (tree, EC4CUETIME, event->cue_time);
     SetPTime (tree, EC4ENTRYTIME, event->entry_time);
     SetPTime (tree, EC4EXITTIME, event->exit_time);
@@ -1603,6 +1656,13 @@ PRIVATE VOID property_set (OBJECT *tree, SO_P event)
     SetPWord (tree, EC4CHANNEL, event->ev_ch);
     SetPWord (tree, EC4VELOCITY, event->ev_vel);
     SetPWord (tree, EC4PORT, event->ev_port);
+    if (draw)
+        for (i = 0; i <= EC4CUEOK; i++)
+            if ((OB_TYPE (tree, i) == G_FTEXT || OB_TYPE (tree, i) == G_FBOXTEXT ||
+                 OB_TYPE (tree, i) == G_TEXT || OB_TYPE (tree, i) == G_BOXTEXT) &&
+                tree[i].ob_spec.tedinfo->te_ptext &&
+                strcmp (property_before[i], tree[i].ob_spec.tedinfo->te_ptext) != 0)
+                draw_object (property_window, i);
 }
 
 PRIVATE VOID property_get (OBJECT *tree, SO_P event)
@@ -1647,9 +1707,104 @@ PRIVATE VOID property_get (OBJECT *tree, SO_P event)
 PRIVATE VOID property_select (SO_P event)
 {
     if (!property_window || !event) return;
+    if (property_event != event) cue_revision++;
     property_event = event;
     property_original = *event;
     property_set (property_window->object, event);
+}
+
+PRIVATE LONG property_target_id (VOID)
+{
+    STRING text;
+    CHAR *p;
+    if (!property_window) return 0;
+    get_ptext (property_window->object, EC4CUEID, text);
+    p = strchr (text, ':');
+    return atol (p ? p + 1 : (char *)text);
+}
+
+PRIVATE VOID property_set_id (LONG id)
+{
+    STRING text;
+    if (!property_window) return;
+    snprintf (text, sizeof (text), "%ld", id);
+    set_ptext (property_window->object, EC4CUEID, text);
+    if (property_window->opened) draw_object (property_window, EC4CUEID);
+}
+
+PRIVATE SO_P property_target (LONG id)
+{
+    STAT_P status = property_module ? property_module->status : NULL;
+    return status && status->cue_list ? FindSOBySequence (id, status->cue_list) : NULL;
+}
+
+PRIVATE VOID property_jump (WORD direction)
+{
+    STAT_P status = property_module->status;
+    SO_P event, found = NULL;
+    LONG id = property_target_id ();
+    if (!id && property_event) id = property_event->sequence;
+    for (event = status->cue_list->next; event != status->cue_list; event = event->next)
+        if ((direction < 0 && event->sequence < id && (!found || event->sequence > found->sequence)) ||
+            (direction > 0 && event->sequence > id && (!found || event->sequence < found->sequence)))
+            found = event;
+    if (found) property_select (found);
+}
+
+PRIVATE VOID property_edge (BOOLEAN last)
+{
+    STAT_P status = property_module->status;
+    SO_P event, found = NULL;
+    for (event = status->cue_list->next; event != status->cue_list; event = event->next)
+        if (!found || (last ? event->sequence > found->sequence : event->sequence < found->sequence))
+            found = event;
+    if (found) property_select (found);
+}
+
+PRIVATE VOID property_store (BOOLEAN recall)
+{
+    STAT_P status = property_module->status;
+    SO_P target = property_target (property_target_id ());
+    SOUNDOBJ data;
+    LONG sequence;
+    if (!target || target == status->cue_list || !property_event) return;
+    if (target == property_event) { if (!recall) property_apply (); return; }
+    if (recall)
+    {
+        data = *target;
+        sequence = property_event->sequence;
+        RemoveSO (property_event);
+        CopySO (property_event, &data);
+        property_event->sequence = sequence;
+        InsertSOByOwnTime (property_event, status->cue_list);
+        property_select (property_event);
+        property_set_id (target->sequence);
+    }
+    else
+    {
+        data = *property_event;
+        property_get (property_window->object, &data);
+        sequence = target->sequence;
+        RemoveSO (target);
+        CopySO (target, &data);
+        target->sequence = sequence;
+        InsertSOByOwnTime (target, status->cue_list);
+        cue_revision++;
+    }
+    status->new = status->midi_new = TRUE;
+    if (property_module->window) property_module->window->milli = 1;
+}
+
+PRIVATE BOOLEAN property_dirty (VOID)
+{
+    SOUNDOBJ original, edited;
+    if (!property_window || !property_module || !property_event) return FALSE;
+    original = property_original;
+    edited = *property_event;
+    property_get (property_window->object, &edited);
+    original.next = original.prev = NULL;
+    edited.next = edited.prev = NULL;
+    return memcmp (&original, &edited, sizeof (original)) != 0;
 }
 
 PRIVATE VOID property_apply (VOID)
@@ -1659,6 +1814,7 @@ PRIVATE VOID property_apply (VOID)
     if (!property_module || !property_window || !property_event) return;
     status = property_module->status;
     if (property_event == status->cue_list) return;
+    if (!property_dirty ()) return;
     edited = *property_event;
     property_get (property_window->object, &edited);
     old_times = property_original;
@@ -1679,10 +1835,23 @@ PRIVATE VOID property_apply (VOID)
     if (property_module->window) property_module->window->milli = 1;
 }
 
+PRIVATE BOOLEAN property_check_close (WINDOWP window, WORD action)
+{
+    WORD choice;
+    if ((action & 0xff) != DO_CLOSE || !property_dirty ()) return TRUE;
+    choice = open_alert ("[2][ED4: Sound object was changed.|Apply, discard or keep editing?]"
+                         "[Apply&close|Discard|Keep editing][0|1|3|0][]");
+    if (choice == 1) property_apply ();
+    else if (choice == 2) property_set (property_window->object, &property_original);
+    else return FALSE;
+    return TRUE;
+}
+
 PRIVATE VOID property_close (WINDOWP window)
 {
     STAT_P status = property_module ? property_module->status : NULL;
     if (status) status->property_open = FALSE;
+    cue_revision++;
     if (property_close_previous) property_close_previous (window);
 }
 
@@ -1717,24 +1886,23 @@ PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
         case EC4CUEOK:
             property_apply ();
             window->flags &= ~WI_DLCLOSE;
-            close_window (window);
+            property_set (window->object, &property_original);
             break;
         case EC4CUECANCEL:
+            property_set (window->object, &property_original);
             window->flags &= ~WI_DLCLOSE;
-            close_window (window);
             break;
         case EC4CUEPREVIOUS:
         case EC4CUENEXT:
-            property_apply ();
-            next = window->exit_obj == EC4CUEPREVIOUS ? PrevSO (property_event) : NextSO (property_event);
-            if (next == status->cue_list)
-                next = window->exit_obj == EC4CUEPREVIOUS ? PrevSO (next) : NextSO (next);
-            if (next != status->cue_list) property_select (next);
+            property_jump (window->exit_obj == EC4CUEPREVIOUS ? -1 : 1);
             break;
+        case EC4CUESTORE: property_store (FALSE); break;
+        case EC4CUERECALL: property_store (TRUE); break;
+        case EC4CUELAST: property_edge (TRUE); break;
         case EC4CUEINSERT:
             property_apply ();
             next = CreateCopySO (property_event);
-            if (next) { InsertSOByOwnTime (next, status->cue_list); property_select (next); }
+            if (next) { next->sequence = 0; InsertSOByOwnTime (next, status->cue_list); property_select (next); }
             break;
         case EC4CUEDELETE:
             if (property_event != status->cue_list)
@@ -1747,13 +1915,17 @@ PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
             }
             break;
         case EC4CUESTANDARD:
-            next = NextSO (status->cue_list);
-            if (next != status->cue_list) property_select (next);
+            property_edge (FALSE);
             break;
         case EC4TEST:
             property_test ();
             break;
         default:
+            if (window->edit_obj == EC4CUEID && mk->scan_code == RETURN)
+            {
+                next = property_target (property_target_id ());
+                if (next && next != status->cue_list) property_select (next);
+            }
             if (window->exit_obj >= EC4CUETIME && window->exit_obj <= EC4CUETIME + 4)
                 ClickTimeField (window, EC4CUETIME, mk, 0, 0, UpdateTimeField);
             else if (window->exit_obj >= EC4ENTRYTIME && window->exit_obj <= EC4ENTRYTIME + 4)
@@ -1765,22 +1937,31 @@ PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
     if (window->opened > 0 && window->exit_obj > 0)
     {
         undo_state (window->object, window->exit_obj, SELECTED);
-        redraw_window (window, &window->scroll);
+        draw_object (window, window->exit_obj);
     }
 }
 
-PRIVATE VOID property_open (WINDOWP refwindow)
+PRIVATE VOID property_open_at (WINDOWP refwindow, SO_P requested)
 {
     RTMCLASSP module = Module(refwindow);
     STAT_P status = module->status;
     SO_P event;
     OBJECT *tree = ed4_property_tree ();
     WORD x, y, w, h;
-    if (property_window && property_window->opened > 0) { top_window (property_window); return; }
+    if (property_window && property_window->opened > 0)
+    {
+        top_window (property_window);
+        if (requested && requested != property_event)
+        {
+            property_select (requested);
+        }
+        return;
+    }
     if (status->cue_list->next == status->cue_list) CreateStandardEvent (module);
     event = FindSOByTime (status->posit, status->cue_list);
     if (event == status->cue_list) event = status->cue_list->next;
     if (event == status->cue_list) return;
+    if (requested) event = requested;
     if (!property_window)
     {
         if (!property_fixed) { fix_objs (tree, TRUE); property_fixed = TRUE; }
@@ -1788,6 +1969,7 @@ PRIVATE VOID property_open (WINDOWP refwindow)
         property_window = crt_dialog (tree, NULL, CLASS_ED4, "ED4 Sound Object", WI_MODELESS);
         if (!property_window) return;
         property_window->click = property_click;
+        property_window->test = property_check_close;
         property_close_previous = property_window->close;
         property_window->close = property_close;
     }
@@ -1795,17 +1977,30 @@ PRIVATE VOID property_open (WINDOWP refwindow)
     property_window->module = NULL;
     property_select (event);
     do_state (tree, EC4LEARN, DISABLED);
-    do_state (tree, EC4CUEHELP, DISABLED);
     do_flags (tree, EC4CUECANCEL, UNDO_FLAG);
+    undo_flags (tree, EC4CUEOK, EXIT);
+    undo_flags (tree, EC4CUECANCEL, EXIT);
+    tree[EC4CUEOK].ob_spec.free_string = "Apply";
+    tree[EC4CUECANCEL].ob_spec.free_string = "Undo";
+    tree[EC4CUEOK].ob_type = (tree[EC4CUEOK].ob_type & 0xff) | (1 << 8);
+    tree[EC4CUECANCEL].ob_type = (tree[EC4CUECANCEL].ob_type & 0xff) | (1 << 8);
     tree[EC4CUESTANDARD].ob_spec.free_string = "First";
     tree[EC4CUESTANDARD].ob_type = (tree[EC4CUESTANDARD].ob_type & 0xff) | (1 << 8);
+    tree[EC4CUELAST].ob_spec.free_string = "Last";
+    tree[EC4CUELAST].ob_type = (tree[EC4CUELAST].ob_type & 0xff) | (1 << 8);
     property_window->edit_obj = find_flags (tree, ROOT, EDITABLE);
     property_window->edit_inx = NIL;
     status->property_open = TRUE;
     if (!open_window (property_window)) hndl_alert (ERR_NOOPEN);
 }
 
+PRIVATE VOID property_open (WINDOWP refwindow) { property_open_at (refwindow, NULL); }
+
 GLOBAL LONG ed4_cue_revision (VOID) { return cue_revision; }
+GLOBAL LONG ed4_selected_cue (VOID)
+{
+    return property_window && property_window->opened && property_event ? property_event->sequence : 0;
+}
 
 GLOBAL VOID ed4_open_cue (SO_P event)
 {
@@ -1814,12 +2009,10 @@ GLOBAL VOID ed4_open_cue (SO_P event)
     if (!ed4_module || !ed4_module->window || !event) return;
     status = ed4_module->status;
     if (!status || !status->cue_list) return;
-    selected = FindSOByTime (event->cue_time, status->cue_list);
-    if (selected == status->cue_list || selected->cue_time != event->cue_time) return;
-    property_open (ed4_module->window);
-    property_select (selected);
-    if (property_window && property_window->opened)
-        redraw_window (property_window, &property_window->scroll);
+    selected = FindSOBySequence (event->sequence, status->cue_list);
+    if (selected == status->cue_list) selected = FindSOByTime (event->cue_time, status->cue_list);
+    if (selected == status->cue_list || (event->sequence && selected->sequence != event->sequence)) return;
+    property_open_at (ed4_module->window, selected);
 }
 
 /*****************************************************************************/

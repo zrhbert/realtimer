@@ -1797,7 +1797,7 @@ GLOBAL VOID save_infos_obj (VOID)
 		if (module && window && module->actual && module->info_name[0] &&
 		    !setup_position_window (window))
 			save_info_obj (module->info_name, module->file_name, module->actual->number,
-			               &window->scroll, window->opened || module->start_open);
+			               &window->scroll, window->opened > 0 && window->handle != NO_HANDLE);
 	} /* for */
 	save_setup_dialog_positions ();
 } /* save_infos_obj */
@@ -1848,15 +1848,17 @@ GLOBAL BOOL load_info_obj (CONST CHAR *file_name, CHAR *setup_name, LONG *setup_
 		
 	FILE		*info;
 
+	*opened = FALSE;
 	info = fopen(file_name, "r"); 
 	if (info)
 	{
 		if (setup_name == NULL)
 			setup_name = (CHAR*)new(STRING);
 		
-		fscanf (info, "%s",	setup_name);
-		fscanf (info, "%ld",		setup_nr);
-		fscanf (info, "%hd %hd %hd %hd",	&scroll->x, &scroll->y, &scroll->w, &scroll->h);
+		if (fscanf (info, "%s", setup_name) != 1 ||
+		    fscanf (info, "%ld", setup_nr) != 1 ||
+		    fscanf (info, "%hd %hd %hd %hd", &scroll->x, &scroll->y, &scroll->w, &scroll->h) != 4)
+		{ fclose (info); return FALSE; }
 		fscanf (info, "%hd",	opened);
 
 		fclose (info);
@@ -1901,6 +1903,8 @@ GLOBAL WORD load_create_infos (CreateFn *create, CONST CHAR *type, CONST WORD ma
 	
 	for (instance = 1; instance <= max_instances; instance++)
 	{
+		opened = FALSE;
+		winit.x = winit.y = winit.w = winit.h = 0;
 		sprintf (file_name, "%s%s_%d.INF", info_path, type, instance);
 
 		if (load_info_obj (file_name, setup_name, &setup_nr, &winit, &opened))
@@ -1952,9 +1956,14 @@ GLOBAL BOOLEAN open_module_windows (VOID)
 			if (module->start_open)
 			{
 				if (saved > MAX_GEMWIND && module->class_number == CLASS_GMI)
-				{ ok = FALSE; continue; }
-				if (gem_window_count () >= MAX_GEMWIND || !module->open (module->icon_number))
+				{ module->start_open = FALSE; ok = FALSE; continue; }
+				if (gem_window_count () >= MAX_GEMWIND || !module->open (module->icon_number) ||
+				    (module->window && (module->window->opened <= 0 || module->window->handle == NO_HANDLE)))
+				{
+					module->start_open = FALSE;
+					if (module->window && module->window->handle == NO_HANDLE) module->window->opened = 0;
 					ok = FALSE;
+				}
 			}
 	} /* for */
 	return ok;

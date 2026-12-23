@@ -4,6 +4,9 @@
 #define hndl_alert test_hndl_alert
 #define search_window test_menu_search_window
 #define open_dialog test_menu_open_dialog
+#define open_alert test_menu_open_alert
+#define gem_window_count test_menu_gem_count
+#define num_windows test_menu_num_windows
 #include "../src/menu.c"
 
 static WINDOW window;
@@ -11,6 +14,24 @@ static RTMCLASS module;
 static RTMCLASSP modules[1];
 static int help_calls, fallback_calls, alert_count;
 static BOOLEAN help_succeeds;
+static WORD window_count, cmo_count, module_opens, limit_alerts;
+static BOOLEAN limit_message_ok;
+
+WORD test_menu_gem_count (VOID) { return window_count; }
+WORD test_menu_num_windows (WORD class, WORD mode, WINDOWP *windows)
+{
+	return class == CLASS_CMO ? cmo_count : 0;
+}
+
+WORD test_menu_open_alert (BYTE *message)
+{
+	limit_alerts++;
+	limit_message_ok = strstr ((char *)message, "8 GEM-Fenster") != NULL;
+	if (!limit_message_ok) return 0;
+	return 1;
+}
+
+static BOOLEAN module_open (WORD icon) { module_opens++; return TRUE; }
 
 WINDOWP test_menu_search_window (WORD class, WORD mode, WORD icon)
 {
@@ -111,6 +132,61 @@ int test_menu (FILE *out)
 	if (help_calls != 0 || alert_count != 1 || fallback_calls != 1)
 	{
 		fputs ("FAIL help fallback for a window without module help\n", out);
+		failures++;
+	}
+
+	module.window = &window;
+	module.menu_item = MA3D;
+	module.class_number = CLASS_ED4;
+	module.open = module_open;
+	window.opened = 0;
+	window_count = MAX_GEMWIND;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts != 1 || !limit_message_ok || module_opens)
+	{
+		fputs ("FAIL menu warns instead of opening a closed module at the GEM limit\n", out);
+		failures++;
+	}
+	window.opened = 1;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts || module_opens != 1)
+	{
+		fputs ("FAIL menu can top an already-open module at the GEM limit\n", out);
+		failures++;
+	}
+	module.class_number = CLASS_A3D;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts != 1 || module_opens)
+	{
+		fputs ("FAIL menu warns when A3D would create another window at the GEM limit\n", out);
+		failures++;
+	}
+	module.class_number = CLASS_CMO;
+	cmo_count = 2;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts || module_opens != 1)
+	{
+		fputs ("FAIL menu can top CMO when both instances already exist\n", out);
+		failures++;
+	}
+	cmo_count = 1;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts != 1 || module_opens)
+	{
+		fputs ("FAIL menu warns when CMO would create its second window at the GEM limit\n", out);
+		failures++;
+	}
+	window_count = MAX_GEMWIND - 1;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts || module_opens != 1)
+	{
+		fputs ("FAIL menu opens modules when a GEM slot remains\n", out);
 		failures++;
 	}
 	return failures;

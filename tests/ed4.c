@@ -1,3 +1,9 @@
+#include "../src/import.h"
+
+static short test_ed4_graf_mouse (short form, const MFORM *address);
+
+#undef graf_mouse
+#define graf_mouse(a,b) test_ed4_graf_mouse(a,b)
 #define daktstatus test_ed4_daktstatus
 #define set_daktstat test_ed4_set_daktstat
 #define close_daktstat test_ed4_close_daktstat
@@ -8,7 +14,54 @@
 #define MidiNewEv test_ed4_midi_new
 #define MidiFreeEv test_ed4_midi_free
 #define MidiTask test_ed4_task
+#define top_window test_ed4_top_window
+#define redraw_window test_ed4_redraw_window
+#define open_window test_ed4_open_window
+#define draw_object test_ed4_draw_object
 #include "../src/ed4.c"
+#undef top_window
+#undef redraw_window
+#undef open_window
+#undef draw_object
+
+extern VOID top_window (WINDOWP window);
+extern VOID redraw_window (WINDOWP window, CONST RECT *area);
+extern BOOLEAN open_window (WINDOWP window);
+extern VOID draw_object (WINDOWP window, WORD object);
+
+static int capture_property, property_redraws, property_tops;
+static int property_draws[EC4CUEOK + 1];
+static int property_mouse_calls;
+
+static short test_ed4_graf_mouse (short form, const MFORM *address)
+{
+    if (capture_property) { property_mouse_calls++; return 0; }
+    return mt_graf_mouse (form, address, aes_global);
+}
+
+VOID test_ed4_draw_object (WINDOWP window, WORD object)
+{
+    if (capture_property) { if (object <= EC4CUEOK) property_draws[object]++; return; }
+    draw_object (window, object);
+}
+
+VOID test_ed4_top_window (WINDOWP window)
+{
+    if (capture_property) { property_tops++; return; }
+    top_window (window);
+}
+
+VOID test_ed4_redraw_window (WINDOWP window, CONST RECT *area)
+{
+    if (capture_property) { property_redraws++; return; }
+    redraw_window (window, area);
+}
+
+BOOLEAN test_ed4_open_window (WINDOWP window)
+{
+    if (capture_property) { window->opened = 1; return TRUE; }
+    return open_window (window);
+}
 
 VOID test_ed4_daktstatus (const BYTE *title, const BYTE *text) {}
 static int progress_calls, destroyed;
@@ -75,6 +128,7 @@ int test_ed4 (FILE *out)
     module.actual = &actual;
     module.edited = &editing;
     module.window = &window;
+    window.module = &module;
     module.reset = reset;
     actual.setup = &setup;
     editing.setup = &edited_setup;
@@ -187,6 +241,12 @@ int test_ed4 (FILE *out)
         fputs ("FAIL ED4 cue ordering and count\n", out);
         failures++;
     }
+    if (first.sequence <= 0 || second.sequence <= first.sequence ||
+        FindSOBySequence (first.sequence, &header) != &first)
+    {
+        fputs ("FAIL ED4 assigns stable ordered cue IDs\n", out);
+        failures++;
+    }
     ComputeSOTimes (&first);
     if (first.entry_time >= first.cue_time || first.exit_time <= first.cue_time)
     {
@@ -220,7 +280,8 @@ int test_ed4 (FILE *out)
         failures++;
     }
     event = header.next;
-    if (event->cue_time != 1000 || event->volume != 77 || event->next->cue_time != 2000)
+    if (event->cue_time != 1000 || event->volume != 77 || event->next->cue_time != 2000 ||
+        event->sequence != first.sequence || event->next->sequence != second.sequence)
     {
         fputs ("FAIL ED4 cue persistence restores ordered data\n", out);
         failures++;
@@ -234,6 +295,43 @@ int test_ed4 (FILE *out)
     }
     while (header.next != &header) DestroySO (header.next);
     remove ("ED4TEST.CUE");
+    {
+        FILE *legacy;
+        LONG count = 1, size = sizeof (SOUNDOBJ) - sizeof (LONG);
+        first.sequence = 0;
+        legacy = fopen ("ED4TEST.CUE", "wb");
+        if (legacy)
+        {
+            fputs ("ED4 CUE V1\n", legacy);
+            fwrite (&count, sizeof (count), 1, legacy);
+            fwrite (&size, sizeof (size), 1, legacy);
+            fwrite (&first, size, 1, legacy);
+            fclose (legacy);
+            next_sequence = 1;
+            if (!load_cues (&module, "ED4TEST.CUE") || header.next == &header ||
+                header.next->sequence != 1)
+            {
+                fputs ("FAIL ED4 legacy cues receive stable sequence IDs\n", out);
+                failures++;
+            }
+            while (header.next != &header) DestroySO (header.next);
+            remove ("ED4TEST.CUE");
+        }
+    }
+    {
+        SOUNDOBJ late = {0}, early = {0};
+        late.cue_time = 2000; early.cue_time = 1000;
+        InsertSOByOwnTime (&late, &header);
+        InsertSOByOwnTime (&early, &header);
+        if (header.next != &early || header.next->next != &late ||
+            early.sequence <= late.sequence)
+        {
+            fputs ("FAIL ED4 sorts cues by time without changing stable IDs\n", out);
+            failures++;
+        }
+        RemoveSO (&early);
+        RemoveSO (&late);
+    }
     properties = ed4_property_tree ();
     edited.cue_time = 1250;
     edited.entry_time = 1000;
@@ -260,6 +358,132 @@ int test_ed4 (FILE *out)
     {
         fputs ("FAIL ED4 property editor round-trips cue fields\n", out);
         failures++;
+    }
+    {
+        WINDOW property = {0};
+        MKINFO mk = {0};
+        SOUNDOBJ selected = {0};
+        LONG id;
+        if (properties[ROOT].ob_tail != EC4CUELAST ||
+            properties[EC4CUELAST].ob_next != ROOT ||
+            !is_flags (properties, EC4CUELAST, LASTOB))
+        {
+            fputs ("FAIL ED4 editor root tail must end at Last for AES parent lookup\n", out);
+            failures++;
+        }
+        else
+        {
+            WORD x, y;
+            objc_offset (properties, EC4CUELAST, &x, &y);
+            if (x != properties[ROOT].ob_x + properties[EC4CUELAST].ob_x ||
+                y != properties[ROOT].ob_y + properties[EC4CUELAST].ob_y)
+            {
+                fputs ("FAIL ED4 Last button resolves to the editor root in AES\n", out);
+                failures++;
+            }
+        }
+        property.object = properties;
+        property.module = NULL;
+        property_window = &property;
+        property_module = &module;
+        selected.sequence = 42;
+        selected.cue_time = 1250;
+        selected.volume = 77;
+        property_select (&selected);
+        if (property_dirty () || !strstr (sequence_label, "42"))
+        {
+            fputs ("FAIL ED4 editor shows the cue ID and starts clean\n", out);
+            failures++;
+        }
+        SetPWord (properties, EC4VOLUME, 88);
+        if (!property_dirty ())
+        {
+            fputs ("FAIL ED4 editor detects unapplied changes\n", out);
+            failures++;
+        }
+        property_set (properties, &property_original);
+        if (property_dirty ())
+        {
+            fputs ("FAIL ED4 Undo restores editor fields\n", out);
+            failures++;
+        }
+        capture_property = TRUE;
+        property.opened = 1;
+        mem_set (property_draws, 0, sizeof (property_draws));
+        selected.volume = 88;
+        property_set (properties, &selected);
+        if (property_draws[EC4VOLUME] != 1 || property_draws[EC4SPEEDX] ||
+            property_draws[EC4CUEID])
+        {
+            fputs ("FAIL ED4 redraws only changed property values\n", out);
+            failures++;
+        }
+        property.opened = 0;
+        capture_property = FALSE;
+        selected.volume = 77;
+        property_set (properties, &selected);
+        {
+            SOUNDOBJ other = {0};
+            header.next = header.prev = &header;
+            selected.sequence = 42; selected.volume = 77;
+            other.sequence = 43; other.volume = 88;
+            InsertSOByOwnTime (&selected, &header);
+            InsertSOByOwnTime (&other, &header);
+            property_select (&selected);
+            property_set_id (43);
+            SetPWord (properties, EC4VOLUME, 99);
+            property_store (FALSE);
+            if (other.volume != 99 || selected.volume != 77)
+            {
+                fputs ("FAIL ED4 Store copies edited values to the indicated cue\n", out);
+                failures++;
+            }
+            property_store (TRUE);
+            if (selected.volume != 99 || selected.sequence != 42)
+            {
+                fputs ("FAIL ED4 Recall copies indicated cue values without changing current ID\n", out);
+                failures++;
+            }
+            property_edge (TRUE);
+            if (property_event != &other || property_target_id () != 43)
+            {
+                fputs ("FAIL ED4 Last selects the highest cue ID\n", out);
+                failures++;
+            }
+            RemoveSO (&selected);
+            RemoveSO (&other);
+        }
+        capture_property = TRUE;
+        property_redraws = property_tops = 0;
+        ed4_module = &module;
+        status.cue_list = &header;
+        header.next = header.prev = &header;
+        selected.sequence = 43;
+        InsertSOByOwnTime (&selected, &header);
+        hidden = 0;
+        property_mouse_calls = 0;
+        property_open_at (&window, &selected);
+        if (property_redraws || !property.opened || hidden != 0 || property_mouse_calls)
+        {
+            fputs ("FAIL ED4 editor opens once and restores the mouse\n", out);
+            failures++;
+        }
+        property_redraws = 0;
+        hidden = 0;
+        property_mouse_calls = 0;
+        property_open_at (&window, &selected);
+        if (property_redraws || property_tops != 1 || hidden != 0 || property_mouse_calls)
+        {
+            fputs ("FAIL selecting the current ED4 cue restores the mouse without redrawing\n", out);
+            failures++;
+        }
+        capture_property = FALSE;
+        RemoveSO (&selected);
+        status.property_open = FALSE;
+        property_window = NULL;
+        property_module = NULL;
+        property_event = NULL;
+        ed4_module = NULL;
     }
     {
             module.special = 1;

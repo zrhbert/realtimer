@@ -105,6 +105,7 @@ LOCAL WORD     log_count;			/* Anzahl der Login Versuche */
 LOCAL BOOLEAN progress_active, progress_module_active;
 LOCAL WORD progress_total, progress_done;
 LOCAL STRING progress_module;
+LOCAL STRING progress_modules[32];
 
 /****** FUNCTIONS ************************************************************/
 LOCAL VOID time_strings (STRING hours, STRING minutes, STRING seconds, STRING milli, LONG time);
@@ -465,11 +466,22 @@ GLOBAL VOID AddEdge (POLY_P poly, WORD from, WORD to, WORD style, WORD begin, WO
 
 GLOBAL VOID begin_init_progress (WORD total)
 {
+	WINDOWP window;
+	AKTSTATUS *status;
 	progress_active = total > 0;
 	progress_total = total;
 	progress_done = 0;
 	progress_module_active = FALSE;
 	progress_module[0] = 0;
+	mem_set (progress_modules, 0, sizeof (progress_modules));
+	window = search_window (CLASS_DIALOG, SRCH_ANY, 100 + AKTSTAT);
+	if (window && window->special)
+	{
+		status = (AKTSTATUS *)window->special;
+		status->started = FALSE;
+		status->percent = status->time = 0;
+		status->start_time = clock ();
+	}
 }
 
 PRIVATE WORD progress_percent (WORD percent)
@@ -478,7 +490,7 @@ PRIVATE WORD progress_percent (WORD percent)
 	if (percent > 100) percent = 100;
 	if (!progress_active || !progress_total) return percent;
 	if (progress_done >= progress_total) return 100;
-	return (WORD)(((LONG)progress_done * 100 + percent) / progress_total);
+	return (WORD)((LONG)progress_done * 100 / progress_total);
 }
 
 PRIVATE VOID progress_time_text (LONG ticks, STRING text)
@@ -510,8 +522,14 @@ PRIVATE WORD progress_module_event (const BYTE *title, const BYTE *text)
 	}
 	if (strcmp ((const char *)text, "Ende") == 0)
 	{
-		if (progress_module_active || strcmp (progress_module, (const char *)title) != 0)
-			if (progress_done < progress_total) progress_done++;
+		WORD i;
+		for (i = 0; i < progress_done && i < 32; i++)
+			if (strcmp ((const char *)progress_modules[i], (const char *)title) == 0) break;
+		if (i == progress_done && i < 32 && progress_done < progress_total)
+		{
+			snprintf (progress_modules[i], sizeof (progress_modules[i]), "%s", title);
+			progress_done++;
+		}
 		progress_module_active = FALSE;
 		snprintf (progress_module, sizeof (progress_module), "%s", title);
 		return 2;
@@ -658,10 +676,7 @@ GLOBAL VOID set_daktstat	(WORD percent)
 	width_changed = old_width != aktstat[AKTWORKSLIDER].ob_width ||
 	                old_x != aktstat[AKTPROZENT].ob_x;
 	if (window->opened && (changed || width_changed || old_percent != percent))
-	{
-		if (width_changed) draw_object (window, AKTWORKBOX);
-		else draw_object (window, AKTWORKSLIDER);
-	}
+		draw_object (window, AKTWORKBOX);
 } /* set_daktstat */
 
 LOCAL VOID timer_daktstat (WINDOWP window)

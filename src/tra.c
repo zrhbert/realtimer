@@ -101,7 +101,6 @@ V 1.00, 17.04.93
 #define YUNITS 1                       /* Y-Einheiten für Scrolling */
 #define INITX  1								/* X-Anfangsposition */
 #define INITY  ( 3 * gl_hbox)				/* Y-Anfangsposition */
-#define INITW  (82 * gl_wbox)          /* Anfangsbreite in Pixel */
 #define INITH  ( 8 * gl_hbox)          /* Anfangshöhe in Pixel */
 #define MILLI  10000							/* Millisekunden für Zeitablauf */
 #define TRA_RSC_NAME "TRA_MOD.RSC"		/* Name der Resource-Datei */
@@ -260,6 +259,7 @@ PRIVATE VOID	send_record			_((BOOLEAN flag));
 
 PRIVATE VOID	restore_click_sound (BOOLEAN stop);
 PRIVATE VOID	service_click (RTMCLASSP module);
+PRIVATE WORD transport_width (OBJECT *obj);
 
 PRIVATE VOID create_displayobs (WINDOWP window);
 
@@ -1136,7 +1136,7 @@ PRIVATE VOID show_tempo (WINDOWP window, WORD tempo)
 {
 	STRING text;
 	if (!window || !window->object) return;
-	sprintf (text, "%d BPM", tempo);
+	sprintf (text, "%d", tempo);
 	set_ptext (window->object, TRATEMPO, text);
 	if (window->opened) draw_object (window, TRATEMPO);
 }
@@ -1428,19 +1428,18 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	
 	if (sel_window != window) unclick_window (sel_window); /* Deselektieren */
 
+	if (window->edit_obj == TRATEMPO && mk->scan_code == RETURN)
+	{
+		LONG value = status->tempo ? status->tempo : TEMPO_DEFAULT;
+		GetPLong (window->object, TRATEMPO, &value);
+		if (value < TEMPO_MIN) value = TEMPO_MIN;
+		if (value > TEMPO_MAX) value = TEMPO_MAX;
+		send_variable (VAR_TRA_TEMPO, value);
+		show_tempo (window, (WORD)value);
+		return;
+	}
 	switch (window->exit_obj)
 	{
-
-		case TRATEMPO:
-		{
-			LONG value = status->tempo ? status->tempo : TEMPO_DEFAULT;
-			dzahl (&value, mk->mox, mk->moy, " Tempo BPM ");
-			if (value >= TEMPO_MIN && value <= TEMPO_MAX)
-				send_variable (VAR_TRA_TEMPO, value);
-			undo_state (window->object, TRATEMPO, SELECTED);
-			draw_object (window, TRATEMPO);
-			break;
-		}
 		case TRABIGPUF:
 			send_variable(VAR_PUF_PLAY, TRUE);
 			send_variable(VAR_BIG_PLAY, TRUE);
@@ -1453,6 +1452,19 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 			break;
 	} /* switch */
 } /* wi_click_mod */
+
+PRIVATE VOID click_tempo (DISPOBJP object, MKINFO *mk)
+{
+	LONG value;
+	if (mk->breturn != 2) return;
+	value = var_get_value (var_module, VAR_TRA_TEMPO);
+	if (value < TEMPO_MIN || value > TEMPO_MAX) value = TEMPO_DEFAULT;
+	dzahl (&value, mk->mox, mk->moy, " Tempo BPM ");
+	if (value < TEMPO_MIN) value = TEMPO_MIN;
+	if (value > TEMPO_MAX) value = TEMPO_MAX;
+	send_variable (VAR_TRA_TEMPO, value);
+	undo_state (object->parent->object, TRATEMPO, SELECTED);
+}
 
 /*****************************************************************************/
 /* Taste für Fenster                                                         */
@@ -1635,6 +1647,11 @@ PRIVATE VOID wi_finished_mod (WINDOWP window)
 /* Kreieren eines Fensters                                                   */
 /*****************************************************************************/
 
+PRIVATE WORD transport_width (OBJECT *obj)
+{
+	return obj[TRATEMPOBOX].ob_x + obj[TRATEMPOBOX].ob_width;
+}
+
 PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 {
 	WINDOWP window;
@@ -1646,13 +1663,14 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 	if (window != NULL)
 	{
 		WINDOW_INITOBJ_OBJ
-		if (window->scroll.w < transport->ob_width) window->scroll.w = transport->ob_width;
+		obj->ob_width = transport_width (obj);
+		window->scroll.w = obj->ob_width;
 
 		window->flags     = FLAGS | WI_MODELESS;
 		window->icon      = icon;
 		window->doc.x     = 0;
 		window->doc.y     = 0;
-		window->doc.w     = INITW / XFAC;
+		window->doc.w     = obj->ob_width / XFAC;
 		window->doc.h     = 0;
 		window->xfac      = XFAC;
 		window->yfac      = YFAC;
@@ -1690,6 +1708,7 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 
 PRIVATE VOID create_displayobs (WINDOWP window)
 {	
+	DISPOBJP tempo;
 	CrtObjectDOInsert (window, TRASMPTE,		VAR_SMPTE, ObjectTime, 0);
 	CrtObjectDOInsert (window, TRALOCLEFT,		VAR_CYCLE_START, ObjectTime, CNTRL_LEFT);
 	CrtObjectDOInsert (window, TRALOCRIGHT,	VAR_CYCLE_STOP, ObjectTime, CNTRL_RIGHT);
@@ -1711,6 +1730,13 @@ PRIVATE VOID create_displayobs (WINDOWP window)
 	CrtObjectDOInsert (window, TRASYNCLOCK, VAR_SYNC_IN_LOCKED, ObjectCheck, 0);
 	CrtObjectDOInsert (window, TRAPUF, 		VAR_PUF_PLAY, ObjectCheck, 0);
 	CrtObjectDOInsert (window, TRABIG, 		VAR_BIG_PLAY, ObjectCheck, 0);
+	tempo = CreateObjectDispobj (window, TRATEMPO, VAR_TRA_TEMPO, ObjectValue, 0);
+	if (tempo)
+	{
+		tempo->set_text (tempo, 0, "%ld");
+		tempo->click = click_tempo;
+		list_insert (window->dispobjs, list_new_el (tempo));
+	}
 } /* create_displayobs */
 
 /*****************************************************************************/

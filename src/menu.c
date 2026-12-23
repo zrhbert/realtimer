@@ -108,6 +108,15 @@ LOCAL VOID    mselfont       _((VOID));
 LOCAL BOOLEAN load_fonts     _((WORD vdi_handle));
 LOCAL VOID    unload_fonts   _((WORD vdi_handle));
 
+PRIVATE BOOLEAN module_needs_window (RTMCLASSP module)
+{
+	if (module->class_number == CLASS_A3D || module->class_number == CLASS_EFF)
+		return TRUE;
+	if (module->class_number == CLASS_CMO)
+		return num_windows (CLASS_CMO, SRCH_OPENED, NULL) < 2;
+	return !module->window || module->window->opened == 0;
+}
+
 /*****************************************************************************/
 
 GLOBAL VOID mabout (WORD title)
@@ -868,7 +877,13 @@ GLOBAL VOID hndl_menu (WINDOWP window, WORD title, WORD item)
 			default:
 				if ((rtmmodule->menu_item == item))	/* Menüpunkt identisch? */
 				{
-					(rtmmodule->open) (rtmmodule->icon_position);
+					if (rtmmodule->open)
+					{
+						if (gem_window_count () >= MAX_GEMWIND && module_needs_window (rtmmodule))
+							open_alert ("[1][Es sind bereits 8 GEM-Fenster|ge\224ffnet. Bitte schlie\236en Sie ein Fenster,|bevor Sie ein weiteres \224ffnen.][OK][1|1|0|0][]");
+						else
+							(rtmmodule->open) (rtmmodule->icon_position);
+					}
 					ok = TRUE;	/* Passendes Modul gefunden */
 				} /* if */
 				break;

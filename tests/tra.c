@@ -77,7 +77,26 @@ int test_tra (FILE *out)
 	int failures = 0;
 	WINDOW window = {0};
 	MSG_SET_VAR msg = {0};
+	OBJECT objects[TRATEMPO + 1] = {0};
+	TEDINFO tempo_text = {0};
+	char tempo_value[16] = {0};
 
+	if ((rs_object[ROOT].ob_width & 0xff) == 0x50 ||
+	    rs_object[ROOT].ob_tail != TRATEMPOBOX ||
+	    rs_object[TRATEMPOBOX].ob_y != rs_object[24].ob_y ||
+	    rs_object[TRATEMPOBOX].ob_height != rs_object[24].ob_height)
+	{
+		fputs ("FAIL TRA transport ends at BPM and BPM matches POS geometry\n", out);
+		failures++;
+	}
+	objects[ROOT].ob_width = 1284;
+	objects[TRATEMPOBOX].ob_x = 596;
+	objects[TRATEMPOBOX].ob_width = 48;
+	if (transport_width (objects) != 644)
+	{
+		fputs ("FAIL TRA ignores saved/desktop width and uses its last control edge\n", out);
+		failures++;
+	}
 	module.status = &state;
 	module.window = &window;
 	module.special = 1;
@@ -227,6 +246,17 @@ int test_tra (FILE *out)
 		failures++;
 	}
 	state.play = FALSE;
+	tempo_text.te_ptext = tempo_value;
+	tempo_text.te_txtlen = sizeof (tempo_value);
+	objects[TRATEMPO].ob_spec.tedinfo = &tempo_text;
+	window.object = objects;
+	show_tempo (&window, 60);
+	if (strcmp (tempo_value, "60") != 0 || OB_TYPE (rs_object, TRATEMPO) != G_FBOXTEXT ||
+	    rs_object[TRATEMPO].ob_width != 3)
+	{
+		fputs ("FAIL TRA tempo display object matches POS field style\n", out);
+		failures++;
+	}
 	modulep[1] = NULL;
 	tra_module = NULL;
 

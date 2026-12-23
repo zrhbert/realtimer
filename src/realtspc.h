@@ -307,6 +307,7 @@ typedef struct soundobj
 	WORD		graf_mod;					/* Mono/Stereo/Quadro/Okto */
 	SO_P		next;							/* Zeiger auf n„chsten Event */
 	SO_P		prev;							/* Zeiger auf vorigen Event */
+	LONG		sequence;
 #if false
     VOID		*set_speed (SO_P so, FLOAT speed);
 #endif

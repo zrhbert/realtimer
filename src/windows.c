@@ -877,7 +877,9 @@ GLOBAL BOOLEAN setup_dialogs_check (VOID)
 {
   WORD i;
   for (i = 0; i < top; i++)
-    if (windows[i]->opened > 0 && !setup_dialog_close (windows[i])) return FALSE;
+    if (windows[i]->opened > 0 &&
+        (!setup_dialog_close (windows[i]) ||
+         (windows[i]->test && !windows[i]->test (windows[i], DO_CLOSE)))) return FALSE;
   return TRUE;
 }
 

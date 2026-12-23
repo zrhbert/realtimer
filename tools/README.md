@@ -237,10 +237,13 @@ MIDI quarter-frame messages are passed through, and timed notes emit a Note
 Off at the end of their duration.
 
 The transport's **C** shortcut toggles the Atari speaker click. It sounds
-while playing in 4/4, with a higher first beat. Click **120 BPM** at the
-right end of the transport to enter a tempo from 20 to 300 BPM. The default
+while playing in 4/4, with a higher first beat. Edit **120 BPM** at the
+right end of the transport (20–300 BPM); double-click opens the numeric
+dialog. The default
 is 120; TRA and synchronized PUF playback share the same tempo. The PUF
 timeline keeps its nominal 125 ms sample grid and scales playback time.
+The transport keeps the minimum width needed by its controls; only its
+position is restored from saved window geometry.
 The click uses
 the system PSG sound sequence, so it can interrupt other PSG sounds. Modal
 dialogs that stop timer events pause the click; missed beats are not replayed.
@@ -257,14 +260,21 @@ sound object at the current transport position. **Löschen** or Delete removes
 the latest object at or before that position; **Alle löschen** or Ctrl+Delete
 clears the cue list. **Edit** (Ctrl+E) opens the sound-object property editor:
 cue/entry/exit time, X/Y/Z speed, volume, CMI inputs and offsets, and MIDI
-key/channel/velocity/port. Apply saves the edited object; Cancel discards it.
+key/channel/velocity/port. **Apply** saves without closing; **Undo** restores
+the last applied values without closing. The closer asks whether to apply,
+discard or keep editing if there are pending changes.
 Previous/Next navigate objects, Insert duplicates the selected object, Delete
-removes it, and First selects the first object. Learn and Help are disabled.
+removes it, and First selects the first object. The editor shows a stable
+cue ID. Learn and Help are disabled.
 Playback updates pause while the property editor is open. The EC4 cue-list API
 remains compatible and returns the header sentinel as its first event.
 **Output > EC4 4D Cue-List** (Alt+Z) opens a separate list of ED4 cues.
 Click a cue to edit it in the shared ED4 property editor; cue changes
-refresh the list without periodically repainting unchanged rows.
+refresh the list without periodically repainting unchanged rows. The list
+is sorted by cue time and shows each cue's stable ID. The current editor
+cue is highlighted. The editor's minus/plus, Store/Recall, First and Last
+controls navigate or copy cues by ID; Store copies current values to the
+indicated cue and Recall copies that cue into the current one.
 
 ED4's setup dialog uses **Apply** to update the running settings without closing
 and **Undo** to restore them; closing with pending edits asks whether to apply,
@@ -276,6 +286,8 @@ in `SETUPS/ED4.CUE`, loaded at startup when present and saved on normal exit
 or through the module's Save command. Cue and RAM-backed setup saves replace
 the previous file only after writing successfully. MIDI output follows the configured CMI
 ports/channels and transport synchronization follows the PUF/TRA toggle.
+The V2 cue format stores stable IDs; existing V1 cue files are read and
+assigned IDs automatically.
 MAE is enabled at startup and supplies ED4's live X/Y/Z controls from its
 configured serial mouse port.
 

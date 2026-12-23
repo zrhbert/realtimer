@@ -644,7 +644,35 @@ int test_saved_window_limit (FILE *out)
 	RTMCLASS modules[9] = {0};
 	RTMCLASSP pointers[9], *old_modules = rtmmodules;
 	WORD old_max = max_rtmmodules, i;
+	FILE *file;
+	STR128 setup_name;
+	LONG setup_nr;
+	RECT position = {0};
+	BOOL opened = TRUE;
+	EDIT edit = {0};
+	WINDOW fake = {0};
 	int failures = 0;
+	file = fopen ("WINSTATE.INF", "w");
+	if (file)
+	{
+		fputs ("C:\\SETUPS\\DEFAULT.A3D\n2\n10 20 30 40\n", file);
+		fclose (file);
+		if (!load_info_obj ("WINSTATE.INF", setup_name, &setup_nr, &position, &opened) || opened)
+		{
+			fputs ("FAIL missing window-open flag defaults to closed\n", out);
+			failures++;
+		}
+		file = fopen ("WINSTATE.INF", "w");
+		fputs ("C:\\SETUPS\\DEFAULT.A3D\n2\n10 20 30 40\n0", file);
+		fclose (file);
+		opened = TRUE;
+		if (!load_info_obj ("WINSTATE.INF", setup_name, &setup_nr, &position, &opened) || opened)
+		{
+			fputs ("FAIL explicit closed window flag is respected\n", out);
+			failures++;
+		}
+		remove ("WINSTATE.INF");
+	}
 	for (i = 0; i < 9; i++)
 	{
 		pointers[i] = &modules[i];
@@ -661,6 +689,43 @@ int test_saved_window_limit (FILE *out)
 		fputs ("FAIL saved windows defer GEN-Mini when GEM has only eight slots\n", out);
 		failures++;
 	}
+	if (modules[4].start_open)
+	{
+		fputs ("FAIL deferred saved window remains marked open\n", out);
+		failures++;
+	}
+	modules[0].actual = &edit;
+	modules[0].window = &fake;
+	fake.handle = NO_HANDLE;
+	fake.opened = 1;
+	if (open_module_windows () || modules[0].start_open || fake.opened)
+	{
+		fputs ("FAIL an invalid opened handle is cleared for a saved window\n", out);
+		failures++;
+	}
+	strcpy (modules[0].info_name, "WINSTATE.INF");
+	strcpy (modules[0].file_name, "C:\\SETUPS\\DEFAULT.A3D");
+	modules[0].start_open = TRUE;
+	fake.handle = NO_HANDLE;
+	fake.opened = 0;
+	max_rtmmodules = 1;
+	save_infos_obj ();
+	opened = TRUE;
+	if (!load_info_obj ("WINSTATE.INF", setup_name, &setup_nr, &position, &opened) || opened)
+	{
+		fputs ("FAIL a closed window is not saved open from a stale preference\n", out);
+		failures++;
+	}
+	fake.handle = 1;
+	fake.opened = 1;
+	save_infos_obj ();
+	opened = FALSE;
+	if (!load_info_obj ("WINSTATE.INF", setup_name, &setup_nr, &position, &opened) || !opened)
+	{
+		fputs ("FAIL an actually opened window is saved open\n", out);
+		failures++;
+	}
+	remove ("WINSTATE.INF");
 	rtmmodules = old_modules;
 	max_rtmmodules = old_max;
 	return failures;

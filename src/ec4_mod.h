@@ -61,8 +61,12 @@
 #define EC4CUEINSERT 124 /* BUTTON in Baum EC4_CUE */
 #define EC4CUESTANDARD 125 /* BUTTON in Baum EC4_CUE */
 #define EC4CUEHELP 126 /* BUTTON in Baum EC4_CUE */
+#define EC4CUEID 126
 #define EC4CUECANCEL 127 /* BUTTON in Baum EC4_CUE */
 #define EC4CUEOK 128 /* BUTTON in Baum EC4_CUE */
+#define EC4CUESTORE 129
+#define EC4CUERECALL 130
+#define EC4CUELAST 131
 
 #define EC4_SETUP 6   /* Formular/Dialog */
 #define EC4SETUPROOT 0   /* BOX in Baum EC4_SETUP */

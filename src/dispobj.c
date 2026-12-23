@@ -1376,6 +1376,9 @@ LOCAL BOOL	SetUniSO	(DISPOBJP dispobj, INT id, LONG uni)
 			status->event = *event;
 			dispobj->new = TRUE;
 			break;
+		case DOUniSOSelected:
+			if (status->selected != (BOOLEAN)uni) { status->selected = (BOOLEAN)uni; dispobj->new = TRUE; }
+			break;
 	} /* switch id */
 	
 	return ok;
@@ -1405,36 +1408,21 @@ LOCAL VOID StartSO (DISPOBJP dispobj)
 	SO_P			event = &status->event;
 	WORD			signal;
 	CHAR 			*text = status->text;
-	LONGSTR 		s;
+	LONGSTR 		cue, entry, exit;
 	
 	/* Call the default function */
 	StartDispobj (dispobj);
 	if (!dispobj->new) return;
 	
-	timstr (event->cue_time, s);
-	sprintf (text, "%s  ", s);
-	
-	timstr (event->entry_time, s);
-	strcat (text, s);
-	strcat (text, "  ");
-	
-	timstr (event->exit_time, s);
-	strcat (text, s);
-	strcat (text, "  ");
-	
-	sprintf (s, "%4.1f ", event->speed.z);
-	strcat (text, s);
-
-	sprintf (s, "%2d ", event->input_ch[0]+1);
-	strcat (text, s);
-
-	sprintf (s, "%3d ", event->volume);
-	strcat (text, s);
-
-	sprintf (s, "%4.0f %4.0f ",
-				event->position[0].x,
-				event->position[0].y);
-	strcat (text, s);
+	snprintf (cue, sizeof (cue), "%02ld:%02ld:%02ld:%03ld", event->cue_time / 3600000L,
+	          (event->cue_time / 60000L) % 60, (event->cue_time / 1000L) % 60, event->cue_time % 1000L);
+	snprintf (entry, sizeof (entry), "%02ld:%02ld:%02ld:%03ld", event->entry_time / 3600000L,
+	          (event->entry_time / 60000L) % 60, (event->entry_time / 1000L) % 60, event->entry_time % 1000L);
+	snprintf (exit, sizeof (exit), "%02ld:%02ld:%02ld:%03ld", event->exit_time / 3600000L,
+	          (event->exit_time / 60000L) % 60, (event->exit_time / 1000L) % 60, event->exit_time % 1000L);
+	snprintf (text, sizeof (status->text), "%-4ld %-12s %-12s %-12s %-5.1f %-3d %-4d %-5.0f %-5.0f",
+	          event->sequence, cue, entry, exit, event->speed.z, event->input_ch[0] + 1,
+	          event->volume, event->position[0].x, event->position[0].y);
 	
 } /* StartSO */
 
@@ -1457,6 +1445,16 @@ LOCAL VOID DrawSO (DISPOBJP dispobj)
 
 		/* Print the long string */
 		v_gtext( vdi_handle, dispobj->work.x, dispobj->work.y, status->text);
+		if (status->selected)
+		{
+			WORD xy[4];
+			rect2array (&dispobj->work, xy);
+			vswr_mode (vdi_handle, MD_XOR);
+			vsf_interior (vdi_handle, FIS_SOLID);
+			vsf_color (vdi_handle, BLACK);
+			vr_recfl (vdi_handle, xy);
+			vswr_mode (vdi_handle, MD_REPLACE);
+		}
 	} /* if */
 
 } /* DrawSO */

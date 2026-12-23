@@ -77,6 +77,12 @@ int test_ec4 (FILE *out)
 	if (object)
 	{
 		object->set_uni (object, DOUniSOEvent, (LONG)&first);
+		object->set_uni (object, DOUniSOSelected, TRUE);
+		if (!object->status->sound.selected)
+		{
+			fputs ("FAIL EC4 marks the current editor cue for inversion\n", out);
+			failures++;
+		}
 		list_insert (window.dispobjs, list_new_el (object));
 		click.mox = 12; click.moy = 22; click.breturn = 1;
 		wi_click_mod (&window, &click);

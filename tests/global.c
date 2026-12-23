@@ -147,6 +147,13 @@ int test_global (FILE *out)
 		appl_exit ();
 		return 1;
 	}
+	hidden = -1;
+	show_mouse ();
+	if (hidden != 0)
+	{
+		fputs ("FAIL unmatched mouse show restores a visible cursor\n", out);
+		failures++;
+	}
 	desk.x = desk.y = 0;
 	desk.w = 640;
 	desk.h = 400;

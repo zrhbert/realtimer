@@ -40,6 +40,7 @@ enum {
 
 GLOBAL BOOLEAN init_ed4  _((VOID));
 GLOBAL LONG ed4_cue_revision _((VOID));
+GLOBAL LONG ed4_selected_cue _((VOID));
 GLOBAL VOID ed4_open_cue _((SO_P event));
 
 #endif /* __ED4__ */

@@ -331,6 +331,7 @@ GLOBAL VOID last_mouse (VOID)
 GLOBAL VOID hide_mouse (VOID)
 
 {
+  if (hidden < 0) hidden = 0;
   if (hidden == 0) graf_mouse (M_OFF, NULL);
   hidden++;
 } /* hide_mouse */
@@ -340,8 +341,15 @@ GLOBAL VOID hide_mouse (VOID)
 GLOBAL VOID show_mouse (VOID)
 
 {
-  hidden--;
-  if (hidden == 0) graf_mouse (M_ON, NULL);
+  if (hidden > 0)
+  {
+    hidden--;
+    if (hidden == 0) graf_mouse (M_ON, NULL);
+  }
+  else if (hidden < 0)
+  {
+    hidden = 0;
+  }
 } /* show_mouse */
 
 /*****************************************************************************/
