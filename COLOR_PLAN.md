@@ -27,7 +27,10 @@ not necessarily the same MIDI source as CMO, so their mapping is by local
 signal identity, not by incoming MIDI port/channel.
 
 CMO uses coloured signal markers and volume bars; connecting lines remain
-neutral. A3D uses coloured markers, top-view labels and gauges; KOO colours
+neutral. Only CMI inputs assigned to enabled PUF output signals are
+highlighted in CMO; unassigned inputs stay black. If several PUF signals
+share an input, the lowest local signal determines its colour. A3D uses
+coloured markers, top-view labels and gauges; KOO colours
 its signal ID. Overlapping 3D markers use a small offset cluster. The existing
 VDI palette is queried, not changed: the nearest available entry is selected
 for each hue; limited palettes repeat colours and monochrome stays black.

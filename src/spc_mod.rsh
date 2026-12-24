@@ -129,11 +129,11 @@ static OBJECT rs_object[] =
   AKTLAUFZEIT,       -1,       -1, G_BUTTON  ,   /* Object 5 AKTCANCEL */
   SELECTABLE|EXIT, NORMAL, (LONG)"Abbruch",
   0x001F, 0x0004, 0x000C, 0x0001,
-         7,       -1,       -1, G_IBOX    ,   /* Object 6  */
-  HIDETREE, NORMAL, (LONG)0,
+         7,       -1,       -1, G_STRING  ,   /* Object 6  */
+  NONE, NORMAL, (LONG)"0%",
   0x0001, 0x0802, 0x0003, 0x0001,
-  AKTLAUFZEIT,       -1,       -1, G_IBOX    ,   /* Object 7  */
-  HIDETREE, NORMAL, (LONG)0,
+  AKTLAUFZEIT,       -1,       -1, G_STRING  ,   /* Object 7  */
+  NONE, NORMAL, (LONG)"100%",
   0x0044, 0x0802, 0x0404, 0x0001,
   AKTERWARTZEIT,       -1,       -1, G_FTEXT   ,   /* Object 8 AKTLAUFZEIT */
   EDITABLE, NORMAL, (LONG)&rs_tedinfo[5],

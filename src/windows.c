@@ -32,6 +32,7 @@
 *****************************************************************************/
 
 #include <ctype.h>
+#include <mint/cookie.h>
 
 #include "import.h"
 #include "global.h"
@@ -279,6 +280,16 @@ GLOBAL WORD gem_window_count (VOID)
 	WORD count = num_windows (NIL, SRCH_OPENED, NULL);
 	if (search_window (class_desk, SRCH_OPENED, NIL)) count--;
 	return count;
+}
+
+GLOBAL WORD gem_window_limit (VOID)
+{
+	LONG value;
+	if (Getcookie (C_MiNT, &value) == 0 || Getcookie (C_MagX, &value) == 0 ||
+	    Getcookie (C_nAES, &value) == 0 || Getcookie (C_Gnva, &value) == 0 ||
+	    Getcookie (0x5f5f4e46L, &value) == 0) /* ARAnyM NatFeat (__NF) */
+		return MAX_EXT_GEMWIND;
+	return MAX_GEMWIND;
 }
 
 /*****************************************************************************/
@@ -666,7 +677,7 @@ GLOBAL BOOLEAN open_window (WINDOWP window)
 
       if (window->class == DESK)
         wh = DESK;
-      else if (gem_window_count () >= MAX_GEMWIND)
+      else if (gem_window_count () >= gem_window_limit ())
         wh = NO_HANDLE;
       else
         wh = wind_create (window->kind, desk.x, desk.y, desk.w, desk.h);

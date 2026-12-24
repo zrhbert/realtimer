@@ -646,6 +646,30 @@ int test_cmo (FILE *out)
 		failures++;
 	}
 	states[0].new = FALSE;
+	{
+		MSG_SET_VAR msg = {VAR_CMI_SIGNAL1 + 1, 40};
+		windows[0].opened = 1;
+		windows[0].milli = 0;
+		message (&modules[0], SET_VAR, &msg);
+		if (!states[0].new || windows[0].milli != 1)
+		{
+			fputs ("FAIL CMI routing change did not invalidate CMO colours\n", out);
+			failures++;
+		}
+		states[0].new = FALSE;
+		windows[0].milli = 0;
+		msg.variable = VAR_PUF_PLAY_SIG0 + 2;
+		msg.value = FALSE;
+		message (&modules[0], SET_VAR, &msg);
+		if (!states[0].new || windows[0].milli != 1)
+		{
+			fputs ("FAIL PUF output enable change did not invalidate CMO colours\n", out);
+			failures++;
+		}
+		states[0].new = FALSE;
+		windows[0].opened = 0;
+		windows[0].milli = 0;
+	}
 
 	if (!MidiInternalStart ())
 	{

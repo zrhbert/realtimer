@@ -6,6 +6,7 @@
 #define daktstatus test_setup_daktstatus
 #define set_daktstat test_setup_set_daktstat
 #define close_daktstat test_setup_close_daktstat
+#define gem_window_limit test_setup_gem_limit
 #include "../src/import.h"
 static WORD test_setup_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h);
 #undef wind_get
@@ -55,8 +56,11 @@ static char setup_alert_text[128];
 static SETUP *action_edited;
 static WORD opened_modules, opened_gmi;
 static WORD instance_opened;
+static WORD window_limit = MAX_GEMWIND;
 static BOOLEAN setup_rects;
 static RECT setup_rect;
+
+WORD test_setup_gem_limit (VOID) { return window_limit; }
 
 static WORD test_setup_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h)
 {
@@ -449,6 +453,18 @@ int test_setup_actions (FILE *out)
 		fputs ("FAIL setup Undo restores active settings and stays open\n", out);
 		failures++;
 	}
+	{
+		WORD before = setup_alerts;
+		dialog.class = CLASS_GMI;
+		editing_setup.dummy = (VOID *)99L;
+		strcpy (action_text, "99");
+		if (setup_dialog_window (&dialog) || setup_dialog_dirty (&dialog) ||
+		    !setup_dialog_close (&dialog) || setup_alerts != before)
+		{
+			fputs ("FAIL GEN-Mini live controls prompt as a dirty setup\n", out);
+			failures++;
+		}
+	}
 	setup_dialog_free (&dialog);
 	observing = FALSE;
 	return failures;
@@ -731,6 +747,15 @@ int test_saved_window_limit (FILE *out)
 		fputs ("FAIL deferred saved window remains marked open\n", out);
 		failures++;
 	}
+	window_limit = MAX_EXT_GEMWIND;
+	for (i = 0; i < 9; i++) modules[i].start_open = TRUE;
+	opened_modules = opened_gmi = 0;
+	if (!open_module_windows () || opened_modules != 9 || opened_gmi != 1)
+	{
+		fputs ("FAIL modern AES retains GEN-Mini above eight saved windows\n", out);
+		failures++;
+	}
+	window_limit = MAX_GEMWIND;
 	modules[0].actual = &edit;
 	modules[0].window = &fake;
 	fake.handle = NO_HANDLE;

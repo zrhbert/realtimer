@@ -19,6 +19,8 @@ plain EmuTOS 1.4 and TOS 3.06 select method B on native TT video. The
 local xVDI archive targets the ATW800 card and is not installed for native TT.
 Saved CMO instances open their exact window: CMO 1 uses system 1 and CMO 2
 uses system 2. The manual Alt+Y shortcut still opens the next closed instance.
+Classic GEM keeps the eight-window limit; MiNT, MagiC, N.AES/Geneva and
+ARAnyM's NatFeat environment allow up to 32 Realtimer windows.
 
 For interactive Hatari, use `--nvdi` to install the local package in an
 isolated GEMDOS drive and start Realtimer there:

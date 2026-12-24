@@ -879,8 +879,13 @@ GLOBAL VOID hndl_menu (WINDOWP window, WORD title, WORD item)
 				{
 					if (rtmmodule->open)
 					{
-						if (gem_window_count () >= MAX_GEMWIND && module_needs_window (rtmmodule))
-							open_alert ("[1][Es sind bereits 8 GEM-Fenster|ge\224ffnet. Bitte schlie\236en Sie ein Fenster,|bevor Sie ein weiteres \224ffnen.][OK][1|1|0|0][]");
+						WORD limit = gem_window_limit ();
+						if (gem_window_count () >= limit && module_needs_window (rtmmodule))
+						{
+							LONGSTR message;
+							sprintf (message, "[1][Es sind bereits %d GEM-Fenster|ge\224ffnet. Bitte schlie\236en Sie ein Fenster,|bevor Sie ein weiteres \224ffnen.][OK][1|1|0|0][]", limit);
+							open_alert (message);
+						}
 						else
 							(rtmmodule->open) (rtmmodule->icon_position);
 					}

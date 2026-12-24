@@ -166,7 +166,7 @@ GLOBAL BOOLEAN setup_dialog_window (WINDOWP window)
 	RTMCLASSP module = Module(window);
 	return window && (window->flags & (WI_MODAL | WI_MODELESS)) &&
 	       window->object && module && module->actual && module->edited &&
-	       module->get_dbox && module->set_dbox;
+	       module->get_dbox && module->set_dbox && window->class != CLASS_GMI;
 }
 
 PRIVATE BOOLEAN setup_position_window (WINDOWP window)
@@ -1944,6 +1944,7 @@ GLOBAL BOOLEAN open_module_windows (VOID)
 	BOOLEAN ok = TRUE;
 	REG WORD i, saved = 0;
 	REG RTMCLASSP module;
+	WORD limit = gem_window_limit ();
 	close_daktstat_now ();
 	
 	for (i = 0; i < max_rtmmodules; i++)
@@ -1955,9 +1956,9 @@ GLOBAL BOOLEAN open_module_windows (VOID)
 		if (module)
 			if (module->start_open)
 			{
-				if (saved > MAX_GEMWIND && module->class_number == CLASS_GMI)
+				if (saved > limit && module->class_number == CLASS_GMI)
 				{ module->start_open = FALSE; ok = FALSE; continue; }
-				if (gem_window_count () >= MAX_GEMWIND ||
+				if (gem_window_count () >= limit ||
 				    !(module->open_instance ? module->open_instance (module) : module->open (module->icon_number)) ||
 				    (module->window && (module->window->opened <= 0 || module->window->handle == NO_HANDLE)))
 				{

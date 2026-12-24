@@ -6,6 +6,7 @@
 #define open_dialog test_menu_open_dialog
 #define open_alert test_menu_open_alert
 #define gem_window_count test_menu_gem_count
+#define gem_window_limit test_menu_gem_limit
 #define num_windows test_menu_num_windows
 #include "../src/menu.c"
 
@@ -15,9 +16,11 @@ static RTMCLASSP modules[1];
 static int help_calls, fallback_calls, alert_count;
 static BOOLEAN help_succeeds;
 static WORD window_count, cmo_count, module_opens, limit_alerts;
+static WORD window_limit = MAX_GEMWIND;
 static BOOLEAN limit_message_ok;
 
 WORD test_menu_gem_count (VOID) { return window_count; }
+WORD test_menu_gem_limit (VOID) { return window_limit; }
 WORD test_menu_num_windows (WORD class, WORD mode, WINDOWP *windows)
 {
 	return class == CLASS_CMO ? cmo_count : 0;
@@ -25,8 +28,10 @@ WORD test_menu_num_windows (WORD class, WORD mode, WINDOWP *windows)
 
 WORD test_menu_open_alert (BYTE *message)
 {
+	STRING expected;
 	limit_alerts++;
-	limit_message_ok = strstr ((char *)message, "8 GEM-Fenster") != NULL;
+	sprintf (expected, "%d GEM-Fenster", window_limit);
+	limit_message_ok = strstr ((char *)message, expected) != NULL;
 	if (!limit_message_ok) return 0;
 	return 1;
 }
@@ -189,5 +194,23 @@ int test_menu (FILE *out)
 		fputs ("FAIL menu opens modules when a GEM slot remains\n", out);
 		failures++;
 	}
+	window_limit = MAX_EXT_GEMWIND;
+	window_count = MAX_GEMWIND;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts || module_opens != 1)
+	{
+		fputs ("FAIL modern AES allows more than eight GEM windows\n", out);
+		failures++;
+	}
+	window_count = MAX_EXT_GEMWIND;
+	limit_alerts = module_opens = 0;
+	hndl_menu (NULL, MED4S, MA3D);
+	if (limit_alerts != 1 || !limit_message_ok || module_opens)
+	{
+		fputs ("FAIL modern AES reports its own window limit\n", out);
+		failures++;
+	}
+	window_limit = MAX_GEMWIND;
 	return failures;
 }

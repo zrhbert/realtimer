@@ -268,6 +268,7 @@ typedef struct spacestatus {
 	BOOLEAN	arrows;				/* XYZ Achsen mit Pfeilen */
 	BOOLEAN	numbers;				/* Numerierung an den Ecken */
 	BOOLEAN cmo;
+	WORD input_system;             /* 0: CM1, 1: CM2 */
 	WORD		line_width;			/* Strichbreite der Anzeige */
 	WORD		base;					/* Nummer des ersten 'echte' Signals (fÅr stereo, quadro, okto) */
 	WORD		form;					/* Raumform fÅr dieses Fenster */

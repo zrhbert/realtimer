@@ -1,12 +1,30 @@
 #include "../src/import.h"
+#include "../src/global.h"
+#include "../src/realtspc.h"
+#include "../src/objects.h"
+#include "../src/var.h"
 static WORD test_space_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h);
+static LONG test_space_var_get_value (RTMCLASSP module, UWORD variable);
 #undef wind_get
 #define wind_get(a,b,c,d,e,f) test_space_wind_get(a,b,c,d,e,f)
+#undef var_get_value
+#define var_get_value test_space_var_get_value
 #include "../src/dispobj.c"
 #undef wind_get
+#undef var_get_value
 
 static RECT test_visible_space;
 static BOOLEAN test_space_rects;
+static WORD test_tracks[MAXSIGNALS], test_outputs[MAXSIGNALS];
+
+static LONG test_space_var_get_value (RTMCLASSP module, UWORD variable)
+{
+	if (variable >= VAR_CMI_SIGNAL1 && variable < VAR_CMI_SIGNAL1 + MAXSIGNALS - 1)
+		return test_tracks[variable - VAR_CMI_SIGNAL1 + 1];
+	if (variable >= VAR_PUF_PLAY_SIG0 + 1 && variable < VAR_PUF_PLAY_SIG0 + MAXSIGNALS)
+		return test_outputs[variable - VAR_PUF_PLAY_SIG0];
+	return var_get_value (module, variable);
+}
 
 static WORD test_space_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h)
 {
@@ -42,8 +60,13 @@ static int test_signal_colors (FILE *out)
 	WORD old_colors = colors;
 	RECT label = {0, 0, 10, 8};
 	DISPOBJP text;
-	int failures = 0, changed_failures = 0;
+	int failures = 0, changed_failures = 0, i;
 	object.status = &status;
+	for (i = 1; i < MAXSIGNALS; i++)
+	{
+		test_tracks[i] = i - 1;
+		test_outputs[i] = TRUE;
+	}
 	if (signal_color_index (0, 2) != BLACK || signal_color_index (7, 2) != BLACK ||
 	    signal_color_index (0, 4) == signal_color_index (1, 4) ||
 	    signal_color_index (0, 16) == signal_color_index (1, 16))
@@ -56,9 +79,23 @@ static int test_signal_colors (FILE *out)
 	colors = 2;
 	if (space_color (&object, 0) != BLACK) failures++;
 	colors = 4;
-	if (space_color (&object, 0) != signal_color (0)) failures++;
+	if (space_color (&object, 0) != BLACK) failures++;
 	object.uni[DOUniSpaceInputBase] = 0;
 	if (space_color (&object, 1) == space_color (&object, 0)) failures++;
+	test_tracks[2] = 8;
+	test_tracks[3] = 8;
+	object.uni[DOUniSpaceInputBase] = 8;
+	if (space_color (&object, 0) != signal_color (1)) failures++;
+	status.space.input_system = 1;
+	test_tracks[2] = 40;
+	if (space_color (&object, 0) != signal_color (1)) failures++;
+	test_outputs[2] = FALSE;
+	if (space_color (&object, 0) != BLACK) failures++;
+	test_outputs[2] = TRUE;
+	status.space.input_system = 0;
+	object.uni[DOUniSpaceInputBase] = 0;
+	test_tracks[2] = 1;
+	test_tracks[3] = 2;
 	colors = old_colors;
 	status.space.display[1] = TRUE;
 	status.space.position[1].x = 3;
@@ -212,6 +249,8 @@ static int test_top_view (FILE *out)
 	object->set_uni (object, DOUniSpaceCrosshair, 1);
 	object->set_uni (object, DOUniSpaceDisplay, 2);
 	state = &object->status->space;
+	test_tracks[1] = 0;
+	test_outputs[1] = TRUE;
 	failures += test_axis_arrows (out, object);
 	state->position[0].x = 70;
 	state->position[0].y = 40;
@@ -674,6 +713,19 @@ static int test_cmo_redraw (FILE *out)
 			fputs ("FAIL CMO zero volume has a visible coloured marker\n", out);
 			failures++;
 		}
+		object->set_uni (object, DOUniSpaceInputBase, 8);
+		object->new = TRUE;
+		DrawSpace (object);
+		FinishSpace (object);
+		if (space_pixel (x + 1, y + 1) != BLACK)
+		{
+			fputs ("FAIL unassigned CMO input is not black\n", out);
+			failures++;
+		}
+		object->set_uni (object, DOUniSpaceInputBase, 0);
+		object->new = TRUE;
+		DrawSpace (object);
+		FinishSpace (object);
 	}
 	for (i = 0; i < 32; i++)
 	{

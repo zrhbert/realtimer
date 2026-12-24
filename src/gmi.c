@@ -536,6 +536,9 @@ GLOBAL	RTMCLASSP create_gmi (VOID)
 
 PRIVATE BOOLEAN init_standard (RTMCLASSP module)
 {
+	mem_set (module->standard, 0, (UWORD)sizeof (SETUP));
+	mem_set (module->actual->setup, 0, (UWORD)sizeof (SETUP));
+	mem_set (module->edited->setup, 0, (UWORD)sizeof (SETUP));
 	return TRUE;
 } /* init_standard */
 

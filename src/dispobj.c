@@ -148,7 +148,16 @@ GLOBAL WORD signal_color (WORD signal)
 LOCAL WORD space_color (DISPOBJP dispobj, WORD signal)
 {
 	SPACESTATP status = &dispobj->status->space;
-	if (status->cmo) return signal_color (dispobj->uni[DOUniSpaceInputBase] + signal);
+	if (status->cmo)
+	{
+		WORD input = status->input_system * MAXINPUTS + dispobj->uni[DOUniSpaceInputBase] + signal;
+		WORD local;
+		for (local = 1; local < MAXSIGNALS; local++)
+			if (var_get_value (var_module, VAR_CMI_SIGNAL1 + local - 1) == input &&
+			    var_get_value (var_module, VAR_PUF_PLAY_SIG0 + local))
+				return signal_color (local - 1);
+		return BLACK;
+	}
 	return signal > 0 ? signal_color (signal - 1) : BLACK;
 }
 

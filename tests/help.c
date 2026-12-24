@@ -95,8 +95,12 @@ int test_help (FILE *out)
 	OBJECT *old_tree = aktstat;
 	int failures = 0;
 
-	if (OB_TYPE (rs_trindex[AKTSTAT], 6) != G_IBOX ||
-	    OB_TYPE (rs_trindex[AKTSTAT], 7) != G_IBOX ||
+	if (OB_TYPE (rs_trindex[AKTSTAT], 6) != G_STRING ||
+	    OB_TYPE (rs_trindex[AKTSTAT], 7) != G_STRING ||
+	    strcmp (rs_trindex[AKTSTAT][6].ob_spec.free_string, "0%") != 0 ||
+	    strcmp (rs_trindex[AKTSTAT][7].ob_spec.free_string, "100%") != 0 ||
+	    (rs_trindex[AKTSTAT][6].ob_flags & HIDETREE) ||
+	    (rs_trindex[AKTSTAT][7].ob_flags & HIDETREE) ||
 	    rs_trindex[AKTSTAT][AKTCANCEL].ob_next != AKTLAUFZEIT ||
 	    rs_trindex[AKTSTAT][AKTWORKBOX].ob_tail != AKTPROZENT ||
 	    rs_trindex[AKTSTAT][AKTPROZENT].ob_next != AKTWORKBOX)
@@ -154,6 +158,11 @@ int test_help (FILE *out)
 		fputs ("FAIL initialization percent is bounded and aggregated\n", out);
 		failures++;
 	}
+	if (tree[AKTPROZENT].ob_x != 40)
+	{
+		fputs ("FAIL 0 percent is centered in the startup bar\n", out);
+		failures++;
+	}
 	progress_done = 21;
 	set_daktstat (100);
 	if (progress.percent != 100 || strcmp (text[1], "100%") != 0 ||
@@ -176,6 +185,11 @@ int test_help (FILE *out)
 	set_daktstat (0);
 	progress_clock = 2 * CLOCKS_PER_SEC;
 	set_daktstat (25);
+	if (tree[AKTPROZENT].ob_x != 40)
+	{
+		fputs ("FAIL current percentage stays centered while progress advances\n", out);
+		failures++;
+	}
 	if (strcmp (text[2], "00:00:02") != 0 || strcmp (text[3], "00:00:06") != 0)
 	{
 		fprintf (out, "FAIL progress elapsed and estimated remaining time (%s %s)\n", text[2], text[3]);

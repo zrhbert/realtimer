@@ -19,6 +19,7 @@
 /* DEFINES **************************************************************/
 
 #define MAX_GEMWIND 8                     /* Maximale Anzahl Fenster in GEM */
+#define MAX_EXT_GEMWIND 32                /* Limit for modern AES window managers */
 
 #define WI_NONE     0x0000                /* Keine Flags */
 #define WI_FULLED   0x0001                /* Flag für "Fenster auf voller Größe" */
@@ -186,6 +187,7 @@ GLOBAL BOOLEAN close_all_checked _((BOOLEAN delete, BOOLEAN close_desk));
 GLOBAL BOOLEAN setup_dialogs_check _((VOID));
 GLOBAL VOID save_setup_dialog_positions _((VOID));
 GLOBAL WORD gem_window_count _((VOID));
+GLOBAL WORD gem_window_limit _((VOID));
 GLOBAL VOID    draw_window    _((WINDOWP window));
 GLOBAL VOID    draw_dispobjs  _((WINDOWP window));
 GLOBAL BOOLEAN update_dispobjs _((WINDOWP window));

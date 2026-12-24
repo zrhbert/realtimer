@@ -413,6 +413,13 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 	switch(type)
 	{
 		case SET_VAR:				/* Systemvariable auf neuen Wert setzen */
+			if ((variable >= VAR_CMI_SIGNAL1 && variable < VAR_CMI_SIGNAL1 + MAXSIGNALS - 1) ||
+			    (variable >= VAR_PUF_PLAY_SIG0 + 1 && variable < VAR_PUF_PLAY_SIG0 + MAXSIGNALS))
+			{
+				status->new = TRUE;
+				if (module->window && module->window->opened > 0) module->window->milli = 1;
+				break;
+			}
 			switch (variable)
 			{
 				case VAR_SET_CMO:
@@ -877,6 +884,7 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 		{
 			/* Für jedes Objekt die entsprechenden Koordinaten einsetzen */
 			spacestatus = (SPACESTATP) dispobj->status;
+			spacestatus->input_system = bank == 0 ? 1 : 0;
 			for (signal = 0; signal < num_signals; signal++)
 			{
 				if (new || kneu[signal+base_signal])
@@ -1376,6 +1384,11 @@ PRIVATE	RTMCLASSP create (VOID)
 
 		add_rcv(VAR_SET_CMO,  module);	/* Message einklinken */
 		var_set_max(var_module, VAR_SET_CMO, MAXSETUPS);
+		for (signal = 1; signal < MAXSIGNALS; signal++)
+		{
+			add_rcv (VAR_CMI_SIGNAL1 + signal - 1, module);
+			add_rcv (VAR_PUF_PLAY_SIG0 + signal, module);
+		}
 		instance_count++;
 	} /* if */
 	daktstatus("Initialisierung CMO", "Ende");

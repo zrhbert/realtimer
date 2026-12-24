@@ -79,8 +79,10 @@ events. ED4 can send to separate inputs configured in its cues, so a cue
 ending does not mean PUF or CMO has stopped. KOO and A3D read PUF's local
 positions directly and can continue even when the selected CMO system is
 different. The display can be mono, stereo, quadro or okto. Signal identity
-is stable across cube groupings: input 1 and input 33 share the first
-colour, input 2 and input 34 share the second, and so on.
+is stable across cube groupings. Only inputs assigned to enabled PUF output
+signals are highlighted; their colour follows the PUF signal, not the cube
+number. Unassigned inputs stay black. If several signals share an input, the
+lowest PUF signal determines its colour.
 
 Related: [CMI](#cmi), [A3D](#a3d), [KOO](#koo).
 

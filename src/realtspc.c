@@ -626,7 +626,7 @@ GLOBAL VOID set_daktstat	(WORD percent)
 	WINDOWP		window;
 	LONG			temp;
 	LONG			time;
-	WORD			elapsed_percent, old_width, old_x, old_percent;
+	WORD			elapsed_percent, old_width, old_percent;
 	AKTSTATUS	*status;
 	STRING		s;
 	BOOLEAN			changed, width_changed;
@@ -660,21 +660,17 @@ GLOBAL VOID set_daktstat	(WORD percent)
 
 	/* Schieberlänge anpassen */
 	old_width = aktstat[AKTWORKSLIDER].ob_width;
-	old_x = aktstat[AKTPROZENT].ob_x;
 	temp = (LONG)aktstat[AKTWORKBOX].ob_width;
 	temp *= (LONG)percent;
 	temp /= 100;
 	if (!temp && percent == 0) temp = 1;
 	aktstat[AKTWORKSLIDER].ob_width = (WORD)temp;
-	/* Keep the whole label inside the bar; it follows the leading edge. */
-	aktstat[AKTPROZENT].ob_x = (WORD)temp - aktstat[AKTPROZENT].ob_width / 2;
+	/* The percentage stays centered; the endpoints are separate static labels. */
+	aktstat[AKTPROZENT].ob_x = (aktstat[AKTWORKBOX].ob_width - aktstat[AKTPROZENT].ob_width) / 2;
 	if (aktstat[AKTPROZENT].ob_x < 0) aktstat[AKTPROZENT].ob_x = 0;
-	if (aktstat[AKTPROZENT].ob_x + aktstat[AKTPROZENT].ob_width > aktstat[AKTWORKBOX].ob_width)
-		aktstat[AKTPROZENT].ob_x = aktstat[AKTWORKBOX].ob_width - aktstat[AKTPROZENT].ob_width;
 	sprintf (s, "%d%%", percent);
 	changed = progress_text (AKTPROZENT, s);
-	width_changed = old_width != aktstat[AKTWORKSLIDER].ob_width ||
-	                old_x != aktstat[AKTPROZENT].ob_x;
+	width_changed = old_width != aktstat[AKTWORKSLIDER].ob_width;
 	if (window->opened && (changed || width_changed || old_percent != percent))
 		draw_object (window, AKTWORKBOX);
 } /* set_daktstat */
