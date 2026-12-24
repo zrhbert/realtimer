@@ -1,4 +1,22 @@
+#include "../src/import.h"
+static WORD test_space_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h);
+#undef wind_get
+#define wind_get(a,b,c,d,e,f) test_space_wind_get(a,b,c,d,e,f)
 #include "../src/dispobj.c"
+#undef wind_get
+
+static RECT test_visible_space;
+static BOOLEAN test_space_rects;
+
+static WORD test_space_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h)
+{
+	if (!test_space_rects) return mt_wind_get (handle, field, x, y, w, h, aes_global);
+	if (field == WF_FIRSTXYWH)
+		{ *x = test_visible_space.x; *y = test_visible_space.y;
+		  *w = test_visible_space.w; *h = test_visible_space.h; }
+	else *w = *h = 0;
+	return 1;
+}
 
 static POS_3D axis_points[12];
 static WORD axis_count;
@@ -15,6 +33,52 @@ static int test_variable_mask (FILE *out)
 		return 1;
 	}
 	return 0;
+}
+
+static int test_signal_colors (FILE *out)
+{
+	DISPOBJ object = {0};
+	DISPOBJSTATUS status = {0};
+	WORD old_colors = colors;
+	RECT label = {0, 0, 10, 8};
+	DISPOBJP text;
+	int failures = 0, changed_failures = 0;
+	object.status = &status;
+	if (signal_color_index (0, 2) != BLACK || signal_color_index (7, 2) != BLACK ||
+	    signal_color_index (0, 4) == signal_color_index (1, 4) ||
+	    signal_color_index (0, 16) == signal_color_index (1, 16))
+	{
+		fputs ("FAIL signal colors preserve monochrome and use distinct available colors\n", out);
+		failures++;
+	}
+	status.space.cmo = TRUE;
+	object.uni[DOUniSpaceInputBase] = 8;
+	colors = 2;
+	if (space_color (&object, 0) != BLACK) failures++;
+	colors = 4;
+	if (space_color (&object, 0) != signal_color (0)) failures++;
+	object.uni[DOUniSpaceInputBase] = 0;
+	if (space_color (&object, 1) == space_color (&object, 0)) failures++;
+	colors = old_colors;
+	status.space.display[1] = TRUE;
+	status.space.position[1].x = 3;
+	if (!space_changed (&status.space)) changed_failures++;
+	status.space.pos_alt[1].x = 3;
+	if (space_changed (&status.space)) changed_failures++;
+	status.space.vol_line[1] = TRUE;
+	status.space.volume[1] = 7;
+	if (!space_changed (&status.space)) changed_failures++;
+	if (changed_failures)
+		fputs ("FAIL colored redraw tracks coordinates and volume\n", out);
+	text = CreateSignalTextDispobj (NULL, 3, &label);
+	if (!text || text->uni[0] != 3 || !(text->status->text.mode & TextColor) ||
+	    strcmp (text->text[0], "3") != 0)
+	{
+		fputs ("FAIL KOO signal ID retains its colour identity\n", out);
+		failures++;
+	}
+	if (text) text->delete (text);
+	return failures + changed_failures;
 }
 
 static VOID axis_project (DISPOBJP dispobj, POS_3DP point, POINT_2DP projected)
@@ -54,7 +118,7 @@ static WORD space_pixel (WORD x, WORD y)
 	WORD pixel, color;
 
 	v_get_pixel (vdi_handle, x, y, &pixel, &color);
-	return pixel;
+	return colors > 2 ? color : pixel;
 }
 
 static void save_space_pixels (CONST RECT *work, WORD *pixels)
@@ -99,6 +163,7 @@ static int test_top_view (FILE *out)
 	SPACESTATUS label_state;
 	WORD work_in[11], work_out[57], clip[4] = {0, 0, 0, 0};
 	WORD width, height, cell_width, cell_height, old_wchar, old_hchar;
+	WORD old_colors = colors;
 	WORD xpositive, xnegative, zpositive, znegative, ypositive, ynegative;
 	WORD marker_x, marker_z, absent, single, duplicate;
 	WORD label_x[MAXSIGNALS], label_z[MAXSIGNALS];
@@ -120,6 +185,7 @@ static int test_top_view (FILE *out)
 	for (i = 0; i < 10; i++) work_in[i] = 1;
 	work_in[10] = RC;
 	v_opnvwk (work_in, &vdi_handle, work_out);
+	colors = work_out[13];
 	if (!vdi_handle)
 	{
 		fputs ("FAIL opening VDI workstation for A3D top-view test\n", out);
@@ -131,6 +197,16 @@ static int test_top_view (FILE *out)
 	v_hide_c (vdi_handle);
 	space_clip (&work);
 	init_dispobj ();
+	if (colors > 2)
+	{
+		WORD color = signal_color (0);
+		space_marker_at (work.x + 5, work.y + 5, color);
+		if (space_pixel (work.x + 5, work.y + 5) != color)
+		{
+			fputs ("FAIL A3D solid signal marker uses its VDI colour\n", out);
+			failures++;
+		}
+	}
 	object = CreateSpaceDispobj (NULL, WUERFEL, 0, &work);
 	object->set_type (object, DOTypeSpaceMode, MONO);
 	object->set_uni (object, DOUniSpaceCrosshair, 1);
@@ -541,6 +617,7 @@ cleanup:
 	v_clsvwk (vdi_handle);
 	gl_wchar = old_wchar;
 	gl_hchar = old_hchar;
+	colors = old_colors;
 	appl_exit ();
 	return failures;
 }
@@ -551,6 +628,7 @@ static int test_cmo_redraw (FILE *out)
 	RECT work = {64, 64, 64, 64};
 	WORD work_in[11], work_out[57], clip[4];
 	WORD width, height, cell_width, cell_height, pel, color;
+	WORD old_colors = colors;
 	WORD x, y, i;
 	DISPOBJP object;
 	SPACESTATP state;
@@ -565,6 +643,7 @@ static int test_cmo_redraw (FILE *out)
 	for (i = 0; i < 10; i++) work_in[i] = 1;
 	work_in[10] = RC;
 	v_opnvwk (work_in, &vdi_handle, work_out);
+	colors = work_out[13];
 	if (!vdi_handle)
 	{
 		fputs ("FAIL opening VDI workstation for CMO redraw test\n", out);
@@ -586,6 +665,16 @@ static int test_cmo_redraw (FILE *out)
 	state = &object->status->space;
 	DrawSpace (object);
 	FinishSpace (object);
+	if (colors > 2)
+	{
+		WORD x = work.x + work.w / 10;
+		WORD y = work.y + (MAXDOKOOR - 2) * work.h / 100;
+		if (space_pixel (x + 1, y + 1) != signal_color (0))
+		{
+			fputs ("FAIL CMO zero volume has a visible coloured marker\n", out);
+			failures++;
+		}
+	}
 	for (i = 0; i < 32; i++)
 	{
 		state->position[0].x = (i * 17) % 161 - 80;
@@ -601,7 +690,7 @@ static int test_cmo_redraw (FILE *out)
 		for (x = 0; x < work.w; x++)
 		{
 			v_get_pixel (vdi_handle, work.x + x, work.y + y, &pel, &color);
-			pixels[y * work.w + x] = pel;
+			pixels[y * work.w + x] = colors > 2 ? color : pel;
 		}
 
 	object->new = TRUE;
@@ -610,7 +699,7 @@ static int test_cmo_redraw (FILE *out)
 		for (x = 0; x < work.w; x++)
 		{
 			v_get_pixel (vdi_handle, work.x + x, work.y + y, &pel, &color);
-			if (pixels[y * work.w + x] != pel)
+			if (pixels[y * work.w + x] != (colors > 2 ? color : pel))
 				failures++;
 		}
 	if (failures)
@@ -619,8 +708,57 @@ static int test_cmo_redraw (FILE *out)
 	vs_clip (vdi_handle, FALSE, clip);
 	v_show_c (vdi_handle, 1);
 	v_clsvwk (vdi_handle);
+	colors = old_colors;
 	appl_exit ();
 	return failures ? 1 : 0;
+}
+
+static int test_cmo_covered_redraw (FILE *out)
+{
+	DISPOBJ object = {0};
+	DISPOBJSTATUS state = {0};
+	WINDOW window = {0};
+	RECT work = {100, 100, 50, 50};
+	int failures = 0;
+
+	object.parent = &window;
+	object.status = &state;
+	object.work = work;
+	window.opened = 1;
+	window.scroll = work;
+	state.space.cmo = TRUE;
+	state.space.position[0].x = 25;
+	state.space.volume[0] = 80;
+	state.space.kneu = TRUE;
+	test_space_rects = TRUE;
+	test_visible_space.x = 200;
+	test_visible_space.y = 100;
+	test_visible_space.w = 50;
+	test_visible_space.h = 50;
+	FinishSpace (&object);
+	if (!object.new || !state.space.kneu || state.space.pos_alt[0].x != 0 ||
+	    state.space.vol_alt[0] != 0)
+	{
+		fputs ("FAIL covered CMO cube loses old XOR state or its redraw request\n", out);
+		failures++;
+	}
+	test_visible_space = work;
+	FinishSpace (&object);
+	if (object.new || state.space.kneu || state.space.pos_alt[0].x != 25 ||
+	    state.space.vol_alt[0] != 80)
+	{
+		fputs ("FAIL exposed CMO cube does not finish its pending redraw\n", out);
+		failures++;
+	}
+	test_visible_space.x = 200;
+	FinishSpace (&object);
+	if (object.new || state.space.kneu)
+	{
+		fputs ("FAIL unchanged covered CMO cube keeps requesting redraws\n", out);
+		failures++;
+	}
+	test_space_rects = FALSE;
+	return failures;
 }
 
 static DISPOBJP drawn_object;
@@ -708,6 +846,7 @@ int test_dispobj (FILE *out)
 	int i, failures = 0;
 
 	failures += test_variable_mask (out);
+	failures += test_signal_colors (out);
 	for (i = 0; i < 800; i++) xwin[i] = ywin[i] = 30000;
 	for (i = 0; i < 400; i++)
 	{
@@ -781,5 +920,5 @@ int test_dispobj (FILE *out)
 		text_object->delete (text_object);
 	}
 	return failures + test_cmo_redraw (out) + test_top_view (out)
-		+ test_update_dispobjs (out);
+		+ test_update_dispobjs (out) + test_cmo_covered_redraw (out);
 }

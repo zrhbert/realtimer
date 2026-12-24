@@ -4,7 +4,8 @@
 Scenario (fixed, so numbers stay comparable across runs):
   boot at fast-forward -> normal speed -> record on (Ctrl+R) -> play
   (Ctrl+Space) -> 5 s settle -> profile a fixed 4200-VBL window (~59 s at
-  the TT mono 71 Hz frame rate) -> dump profiler data -> report.
+  the TT mono 71 Hz frame rate; TT colour is about 61 Hz) -> dump profiler
+  data -> report.
 
 Hatari quirks this works around:
   - Profiler data is only processed on a *real* debugger entry; control
@@ -199,6 +200,13 @@ def report(log_path, prog_syms, text_base, text_size, rom_syms):
     for (name, where), (cycles, instr) in ranked[:30]:
         print("%-8s %5.1f%% %12d %12d  %s" %
               (where, 100.0 * cycles / total, cycles, instr, name))
+    selected = re.compile(r"DrawSpace|DrawTopSpace|VolSpace|space_markers|signal_color|"
+                          r"receive_evts_cmo|wi_timer_mod|Midi.*(Send|Exec|Task)|update_dispobjs",
+                          re.I)
+    for (name, where), (cycles, instr) in ranked:
+        if selected.search(name) and (name, where) not in [key for key, _ in ranked[:30]]:
+            print("%-8s %5.1f%% %12d %12d  %s" %
+                  (where, 100.0 * cycles / total, cycles, instr, name))
     for area in ("program", "rom", "ram"):
         sub = sum(r[0] for (n, w), r in funcs.items() if w == area)
         print("%-8s %5.1f%% %12d" % (area + ":", 100.0 * sub / total, sub))
@@ -212,8 +220,11 @@ def main():
                         help="open these module windows before measurement")
     parser.add_argument("--nvdi", action="store_true",
                         help="keep the saved SCSI boot disk (NVDI) and mount an isolated G: copy")
+    parser.add_argument("--color", action="store_true",
+                        help="use a colour TT screen to measure the colour redraw path")
     options = parser.parse_args()
     tag = options.tag
+    vbl_hz = 61 if options.color else 71
     workspace = hc.WORKSPACE
     runtime = tempfile.TemporaryDirectory(prefix="realtimer-bench-nvdi-") if options.nvdi else None
     scsi = None
@@ -241,7 +252,7 @@ def main():
 
     args = argparse.Namespace(
         prg=prg, sdk=hc.DEFAULT_SDK, hatari=None, tos=None,
-        machine="tt", color=False, zoom=None, fast=True, debugger=False,
+        machine="tt", color=options.color, zoom=None, fast=True, debugger=False,
         midi_in="", midi_out="",
         hatari_opts=("--fpu 68882 --gemdos-drive G --memsize 4 --harddrive %s --auto %s --scsi 0=%s" %
                      (shlex.quote(workspace), shlex.quote("G:\\REALTIM5.PRG"), shlex.quote(scsi))
@@ -295,22 +306,25 @@ def main():
             if module_open_at_start(workspace, module):
                 print("bench: %s already open at startup" % module.upper())
                 continue
-            key = {"a3d": "3", "cmo": "y"}[module]
-            # PUF has no Alt+Y/Alt+3 action, so its own menu cannot
-            # swallow the global CMO/A3D shortcuts (ED4 owns Alt+Y).
-            s.run_command("keydown alt")
-            time.sleep(0.5)
-            s.run_command("key p")
-            time.sleep(0.5)
-            s.run_command("keyup alt")
-            time.sleep(1)
+            if module == "cmo":
+                # ED4 owns Alt+Y; PUF's menu does not, so top it first.
+                s.run_command("keydown alt")
+                time.sleep(0.5)
+                s.run_command("key p")
+                time.sleep(0.5)
+                s.run_command("keyup alt")
+                time.sleep(1)
             print("bench: opening %s" % module.upper())
-            s.run_command("keydown alt")
-            time.sleep(0.5)
-            s.run_command("key %s" % key)
-            time.sleep(0.5)
-            s.run_command("keyup alt")
+            if module == "a3d":
+                s.run_command("key f5")
+            else:
+                s.run_command("keydown alt")
+                time.sleep(0.5)
+                s.run_command("key y")
+                time.sleep(0.5)
+                s.run_command("keyup alt")
             time.sleep(1)
+            s.run_command("screenshot bench-%s-%s" % (tag, module))
         if options.open:
             s.run_command("screenshot bench-%s-open" % tag)
         print("bench: starting record + play")
@@ -337,8 +351,8 @@ def main():
         s.run_command('debug b VBL > %d :once :quiet :file %s'
                       % (target, dump_ini))
         s.run_command("debug profile on")
-        print("bench: measuring ~%ds at normal speed..." % (VBL_WINDOW // 71))
-        time.sleep(VBL_WINDOW / 71.0)
+        print("bench: measuring ~%ds at normal speed..." % (VBL_WINDOW // vbl_hz))
+        time.sleep(VBL_WINDOW / float(vbl_hz))
         # The emulator may lag behind real time under load and the dump
         # itself takes a while: poll for the save file instead of guessing.
         waited = 0

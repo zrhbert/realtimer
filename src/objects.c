@@ -1552,16 +1552,16 @@ GLOBAL BOOLEAN showhelp_obj (WINDOWP window, WORD icon)
 	
 	if (window)
 	{
-		for (i = 0; window->name[i] == ' '; i++); 	/* Space überspringen */
-		strcpy (name, window->name+i);		/* Name kopieren */
-		c = strchr (name, ' ');				/* Space	suchen */
-		if (c) *c = 0;							/* String abschneiden */
-		if (*name != 0)
-			ret = help_rtm (name);
+		module = window->module;
+		if (module && module->object_name[0])
+			ret = help_rtm (module->object_name);
 		else
 		{
-			module = window->module;
-			if (module) ret = help_rtm (module->object_name);
+			for (i = 0; window->name[i] == ' '; i++);
+			strcpy (name, window->name+i);
+			c = strchr (name, ' ');
+			if (c) *c = 0;
+			if (*name) ret = help_rtm (name);
 		} /* else */
 	} /* if */
 	return (ret);

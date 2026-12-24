@@ -67,6 +67,118 @@ LOCAL CONST LONG	aspect_x  = 120L,		/* Default-Werte für Space */
 LOCAL CONST LONG	persp 	 = 12L;		/* Perspektive */
 
 LOCAL POLYGON spaceform[NumSpaceForms][2];
+LOCAL WORD palette_handle = -1, palette_count, palette_cache[8];
+
+LOCAL WORD signal_color_index (WORD signal, WORD available)
+{
+	static CONST WORD standard[] = {2, 4, 3, 7, 5, 10, 12, 11};
+	if (available <= 2) return BLACK;
+	if (available <= 4)
+	{
+		if (available == 3) return 2;
+		return signal % 8 % 3 == 2 ? BLACK : 2 + signal % 8 % 3;
+	}
+	if (available < 16)
+	{
+		static CONST WORD small[] = {2, 4, 3, 7, 5, 6, 2, 4};
+		return small[signal % 8] < available ? small[signal % 8] : 1 + signal % (available - 1);
+	}
+	return standard[signal % 8];
+}
+
+GLOBAL WORD signal_color (WORD signal)
+{
+	static CONST WORD hues[8][3] = {
+		{1000, 0, 0}, {0, 0, 1000}, {0, 750, 0}, {1000, 0, 1000},
+		{0, 1000, 1000}, {650, 0, 0}, {0, 0, 650}, {0, 650, 0}
+	};
+	WORD rgb[3], i, j, color, best, old, count;
+	LONG distance, minimum, delta;
+	if (signal < 0) signal = 0;
+	signal %= 8;
+	if (colors <= 4) return signal_color_index (signal, colors);
+	if (palette_handle != vdi_handle || palette_count != colors)
+	{
+		palette_handle = vdi_handle;
+		palette_count = colors;
+		count = min (colors, 16);
+		for (i = 0; i < 8; i++)
+		{
+			best = signal_color_index (i, colors);
+			minimum = 3000001L;
+			for (j = 1; j < count; j++)
+			{
+				if (vq_color (vdi_handle, j, 0, rgb) < 0) continue;
+				distance = 0;
+				for (old = 0; old < 3; old++)
+				{
+					delta = (LONG)rgb[old] - hues[i][old];
+					distance += delta * delta;
+				}
+				if (distance < minimum) { minimum = distance; best = j; }
+			}
+			palette_cache[i] = best;
+		}
+	}
+	return palette_cache[signal];
+}
+
+LOCAL WORD space_color (DISPOBJP dispobj, WORD signal)
+{
+	SPACESTATP status = &dispobj->status->space;
+	if (status->cmo) return signal_color (dispobj->uni[DOUniSpaceInputBase] + signal);
+	return signal > 0 ? signal_color (signal - 1) : BLACK;
+}
+
+LOCAL BOOL space_changed (SPACESTATP status)
+{
+	WORD i;
+	for (i = 0; i < MAXPOS; i++)
+		if ((status->display[i] || status->crosshair[i]) &&
+		    (status->position[i].x != status->pos_alt[i].x ||
+		     status->position[i].y != status->pos_alt[i].y ||
+		     status->position[i].z != status->pos_alt[i].z))
+			return TRUE;
+		else if (status->vol_line[i] && status->volume[i] != status->vol_alt[i])
+			return TRUE;
+	return FALSE;
+}
+
+LOCAL VOID space_marker_at (WORD x, WORD y, WORD color)
+{
+	WORD points[4];
+	points[0] = x - 2; points[1] = y - 2;
+	points[2] = x + 2; points[3] = y + 2;
+	vswr_mode (vdi_handle, MD_REPLACE);
+	vsf_interior (vdi_handle, FIS_SOLID);
+	vsf_color (vdi_handle, color);
+	vr_recfl (vdi_handle, points);
+}
+
+LOCAL VOID space_markers (DISPOBJP dispobj)
+{
+	SPACESTATP status = &dispobj->status->space;
+	WORD signal, other, count;
+	POINT_2D point;
+	static CONST WORD dx[] = {0, 4, 0, 4, -4, 0, -4, 4};
+	static CONST WORD dy[] = {0, 0, 4, 4, 0, -4, -4, -4};
+	if (colors <= 2) return;
+	for (signal = status->base; signal < status->base + status->numpoints; signal++)
+	{
+		if (!status->display[signal] && !status->crosshair[signal]) continue;
+		status->projection (dispobj, &status->position[signal], &point);
+		count = 0;
+		for (other = status->base; other < signal; other++)
+			if ((status->display[other] || status->crosshair[other]) &&
+			    status->position[other].x == status->position[signal].x &&
+			    status->position[other].y == status->position[signal].y &&
+			    status->position[other].z == status->position[signal].z)
+				count++;
+		space_marker_at (point.x + dx[count % 8], point.y + dy[count % 8],
+		                space_color (dispobj, signal));
+	}
+	vsf_color (vdi_handle, BLACK);
+}
 
 /****** PROTOTYPES ***********************************************************/
 
@@ -940,6 +1052,16 @@ GLOBAL DISPOBJP CreateTextDispobj (WINDOWP parent, WORD type, WORD mode, RECT *a
 	return dispobj;
 } /* CreateTextDispobj */
 
+GLOBAL DISPOBJP CreateSignalTextDispobj (WINDOWP parent, WORD signal, RECT *area)
+{
+	STRING text;
+	DISPOBJP dispobj;
+	sprintf (text, "%d", signal);
+	dispobj = CreateTextDispobj (parent, TextNormal, TextColor, area, 0, text);
+	if (dispobj) dispobj->uni[0] = signal;
+	return dispobj;
+}
+
 LOCAL VOID DeleteText (DISPOBJP dispobj)
 {
 	WORD x;
@@ -1050,7 +1172,10 @@ LOCAL VOID DrawText (DISPOBJP dispobj)
 		} /* for */
 
 		/* Print the long string */
+		if (status->mode & TextColor)
+			vst_color (vdi_handle, dispobj->uni[0] ? signal_color (dispobj->uni[0] - 1) : BLACK);
 		v_gtext( vdi_handle, p.x, p.y, s);
+		if (status->mode & TextColor) vst_color (vdi_handle, BLACK);
 	} /* if */
 
 } /* DrawText */
@@ -1543,6 +1668,7 @@ GLOBAL DISPOBJP CreateCMOSpaceDispobj (WINDOWP parent, WORD type, WORD mode, REC
 	if (!dispobj) return NULL;
 
 	status = &dispobj->status->space;
+	status->cmo = TRUE;
 	dispobj->start = StartCMOSpace;
 	dispobj->set_type = SetTypeCMOSpace;
 	/* Jetzt erst die Groesse einstellen */
@@ -2168,6 +2294,7 @@ LOCAL VOID top_overlay (DISPOBJP dispobj, CONST TOP_LAYOUT *layout, POS_3DP posi
 	for (signal = 0; signal < MAXSIGNALS; signal++)
 		if (status->crosshair[signal])
 		{
+			vsl_color (vdi_handle, colors > 2 ? space_color (dispobj, signal) : BLACK);
 			duplicate = FALSE;
 			for (other = 0; other < signal; other++)
 				if (status->crosshair[other] && x[other] == x[signal])
@@ -2183,10 +2310,12 @@ LOCAL VOID top_overlay (DISPOBJP dispobj, CONST TOP_LAYOUT *layout, POS_3DP posi
 				top_line (plot->x + 1, z[signal], plot->x + plot->w - 2, z[signal]);
 		}
 
+	vsl_color (vdi_handle, BLACK);
 	top_connections (status, x, z);
 	for (signal = 1; signal < MAXSIGNALS; signal++)
 		if (status->display[signal])
 		{
+			vsm_color (vdi_handle, colors > 2 ? space_color (dispobj, signal) : BLACK);
 			duplicate = FALSE;
 			for (other = 1; other < signal; other++)
 				if (status->display[other] && x[other] == x[signal] &&
@@ -2202,7 +2331,10 @@ LOCAL VOID top_overlay (DISPOBJP dispobj, CONST TOP_LAYOUT *layout, POS_3DP posi
 			diamond[10] = x[signal] - 1; diamond[11] = z[signal] + 1;
 			diamond[12] = x[signal] - 2; diamond[13] = z[signal];
 			diamond[14] = x[signal] - 1; diamond[15] = z[signal] - 1;
-			v_pmarker (vdi_handle, 8, diamond);
+			if (colors > 2)
+				space_marker_at (x[signal], z[signal], space_color (dispobj, signal));
+			else
+				v_pmarker (vdi_handle, 8, diamond);
 
 			if (numbers)
 			{
@@ -2216,7 +2348,21 @@ LOCAL VOID top_overlay (DISPOBJP dispobj, CONST TOP_LAYOUT *layout, POS_3DP posi
 				                 labels, label_count, &labels[label_count]);
 				if (status->line_draw != mono)
 					top_label_leader (x[signal], z[signal], &labels[label_count]);
-				v_gtext (vdi_handle, labels[label_count].x, labels[label_count].y, label);
+				vst_color (vdi_handle, colors > 2 ? space_color (dispobj, signal) : BLACK);
+				if (colors > 2 && count > 1)
+				{
+					WORD i;
+					CHAR digit[2] = {0};
+					for (i = 0; i < count; i++)
+					{
+						digit[0] = label[i];
+						vst_color (vdi_handle, space_color (dispobj, label[i] - '0'));
+						v_gtext (vdi_handle, labels[label_count].x + i * layout->char_width,
+						         labels[label_count].y, digit);
+					}
+				}
+				else
+					v_gtext (vdi_handle, labels[label_count].x, labels[label_count].y, label);
 				label_count++;
 			}
 		}
@@ -2224,6 +2370,7 @@ LOCAL VOID top_overlay (DISPOBJP dispobj, CONST TOP_LAYOUT *layout, POS_3DP posi
 	for (signal = 0; signal < MAXSIGNALS; signal++)
 		if (top_visible (status, signal))
 		{
+			vsl_color (vdi_handle, colors > 2 ? space_color (dispobj, signal) : BLACK);
 			duplicate = FALSE;
 			for (other = 0; other < signal; other++)
 				if (top_visible (status, other) && y[other] == y[signal])
@@ -2237,10 +2384,15 @@ LOCAL VOID top_overlay (DISPOBJP dispobj, CONST TOP_LAYOUT *layout, POS_3DP posi
 				label[1] = '\0';
 				label_y = max (plot->y, min (y[signal] - layout->text_height / 2,
 				               plot->y + plot->h - layout->text_height));
+				vst_color (vdi_handle, colors > 2 ? space_color (dispobj, signal) : BLACK);
 				v_gtext (vdi_handle, layout->gauge_x + 6 + signal * layout->char_width,
 				         label_y, label);
 			}
 		}
+	vsm_color (vdi_handle, BLACK);
+	vst_color (vdi_handle, BLACK);
+	vsl_color (vdi_handle, BLACK);
+	vsf_color (vdi_handle, BLACK);
 }
 
 LOCAL VOID DrawTopSpace (DISPOBJP dispobj)
@@ -2251,6 +2403,7 @@ LOCAL VOID DrawTopSpace (DISPOBJP dispobj)
 	BOOL new = dispobj->new;
 
 	if (!new && !top_changed (status)) return;
+	if (colors > 2 && !new) { dispobj->new = new = TRUE; }
 	if (new) clr_area (&dispobj->work);
 	if (!top_layout (dispobj, &layout)) return;
 
@@ -2284,7 +2437,7 @@ LOCAL VOID DrawTopSpace (DISPOBJP dispobj)
 		}
 	}
 
-	vswr_mode (vdi_handle, MD_XOR);
+	vswr_mode (vdi_handle, colors > 2 ? MD_REPLACE : MD_XOR);
 	if (!new) top_overlay (dispobj, &layout, status->pos_alt);
 	top_overlay (dispobj, &layout, status->position);
 }
@@ -2297,6 +2450,11 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 	STRING		s;	
 	
 	if (!new && !status->kneu) return;
+	if (colors > 2 && !new)
+	{
+		if (!space_changed (status)) return;
+		dispobj->new = new = TRUE;
+	}
 	if (status->form == DRAUFSICHT)
 	{
 		DrawTopSpace (dispobj);
@@ -2311,10 +2469,11 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 		if (status->arrows) arrows (dispobj);
 	} /* if */
 
-	vswr_mode(vdi_handle, MD_XOR);			/* Immer EXOR */
+	vswr_mode(vdi_handle, colors > 2 ? MD_REPLACE : MD_XOR);
 	vsl_ends  (vdi_handle, SQUARED, SQUARED);
 	vsl_type(vdi_handle, SOLID);
 	vsl_width (vdi_handle, status->line_width);
+	vsl_color (vdi_handle, BLACK);
 
 	if (new || status->kneu)
 	{
@@ -2329,6 +2488,7 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 		/* Volume zeichnen  */
 		if (status->vol_line != 0)
 			status->vol_draw (dispobj);
+		space_markers (dispobj);
 	} /* if new */
 
 	/* Ecken-Nummern nur beim vollstaendigen Neuzeichnen: sie bewegen sich
@@ -2345,6 +2505,7 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 			text_3d (dispobj, &status->spaceform->vertex[x], s);
 		} /* for */
 	} /* if numbers */
+	vswr_mode (vdi_handle, MD_REPLACE);
 
 } /* DrawSpace */
 
@@ -2428,11 +2589,34 @@ LOCAL VOID StartCMOSpace (DISPOBJP dispobj)
 LOCAL VOID FinishSpace (DISPOBJP dispobj)
 {
 	SPACESTATP	status = &dispobj->status->space;
+	WINDOWP window = dispobj->parent;
+	WORD handle, x, y, w, h;
+	BOOLEAN visible = FALSE;
 
+	if (status->cmo && window && window->opened > 0 && (status->kneu || dispobj->new))
+	{
+		/* An occluded cube must retain the old XOR state and the full
+		   redraw request; it may become exposed without another MIDI event. */
+		handle = window->handle;
+		wind_get (handle, WF_FIRSTXYWH, &x, &y, &w, &h);
+		while (w && h)
+		{
+			RECT rect = {x, y, w, h};
+			RECT work = dispobj->work;
+			if (rc_intersect (&window->scroll, &rect) && rc_intersect (&work, &rect))
+				{ visible = TRUE; break; }
+			wind_get (handle, WF_NEXTXYWH, &x, &y, &w, &h);
+		}
+		if (!visible)
+		{
+			dispobj->new = TRUE;
+			status->kneu = TRUE;
+			return;
+		}
+	}
 	/* Neue Koordinaten übernehmen */
-	mem_move(&status->pos_alt, &status->position,(UWORD)sizeof(POS_3D) * MAXPOS); 
-	mem_move(&status->vol_alt, &status->volume,(UWORD)sizeof(WORD) * MAXPOS); 
-
+	mem_move(&status->pos_alt, &status->position,(UWORD)sizeof(POS_3D) * MAXPOS);
+	mem_move(&status->vol_alt, &status->volume,(UWORD)sizeof(WORD) * MAXPOS);
 	status->kneu = FALSE;
 	dispobj->new = FALSE;
 } /* FinishSpace */;
@@ -2907,9 +3091,25 @@ LOCAL  VOID VolSpace (DISPOBJP dispobj)
 			} /* if */
 			/* Zeichnen falls noch keine Linie da, oder neue Koor */
 			pos.x = orig.x + vneu*vwidth/127;
-			if(neu_v || new)	LineDispobj(dispobj, &orig, &pos);
+			if(neu_v || new)
+			{
+				if (colors > 2)
+				{
+					WORD points[4], color = space_color (dispobj, signal + base);
+					points[0] = dispobj->work.x + (LONG)orig.x * dispobj->work.w / 100;
+					points[1] = dispobj->work.y + (LONG)orig.y * dispobj->work.h / 100;
+					points[2] = dispobj->work.x + (LONG)pos.x * dispobj->work.w / 100;
+					points[3] = points[1] + 2;
+					vsf_interior (vdi_handle, FIS_SOLID);
+					vsf_color (vdi_handle, color);
+					if (points[2] < points[0] + 2) points[2] = points[0] + 2;
+					vr_recfl (vdi_handle, points);
+				}
+				else LineDispobj(dispobj, &orig, &pos);
+			}
 		} /* if */
 	} /* for */
+	if (colors > 2) vsf_color (vdi_handle, BLACK);
 
 } /* VolSpace */
 

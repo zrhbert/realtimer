@@ -1362,19 +1362,52 @@ GLOBAL BOOLEAN help_rtm (char *KeyWord  )
 	WORD		msg_buff[8] = {0}, acc_id;
 	static STRING help_key;		/* Speichert dauerhaft den Helptext 
 											für ACC-Zugriff */
+	static STR128 help_path;
 	UBYTE		*key_ptr = help_key;
 	CHAR		*c;
 	INT		i;
+	BOOLEAN bundled = FALSE;
+	static CONST CHAR *names[] = {
+		"TRA", "PUF", "MAN", "VAR", "GEN", "GMI", "CMI", "CMO", "KOO", "A3D",
+		"ED4", "EC4", "MAA", "MAE", "MTR", "LFO", "SPG", "SPO", "SPS", "SYN",
+		"PAR", "EFF", "COI", "POW", "BIG", "LOGIN", "SPEICHERN", "REALTIMER", NULL
+	};
 
 	if (!KeyWord) return FALSE;
-	acc_id = appl_find (AC_NAME);
-
-	if (acc_id < 0) return FALSE;
-
 	for (i = 0; KeyWord[i] == ' '; i++); 	/* Space überspringen */
 	strcpy (help_key, KeyWord+i);		/* Name kopieren */
-	c = strrchr (help_key, ' ');		/* Hinteres Space	suchen */
+	c = strchr (help_key, ' ');		/* Erstes Space suchen */
 	if (c) *c = 0;							/* String abschneiden */
+	c = strchr (help_key, '_');
+	if (c && c[1] >= '0' && c[1] <= '9') *c = 0;
+	if (!help_key[0]) return FALSE;
+	for (i = 0; names[i]; i++)
+		if (strcmp (help_key, names[i]) == 0) { bundled = TRUE; break; }
+
+	if (bundled)
+	{
+		acc_id = appl_find ("ST-GUIDE");
+		if (acc_id < 0) acc_id = appl_find ("ST_GUIDE");
+		if (acc_id < 0) acc_id = appl_find ("ST-Guide");
+		if (acc_id < 0) acc_id = appl_find ("STGUIDE ");
+		if (acc_id < 0) acc_id = appl_find ("EHYPVIEW");
+		if (acc_id < 0) acc_id = appl_find ("HYPVIEW ");
+		if (acc_id < 0) acc_id = appl_find ("HYP_VIEW");
+		if (acc_id < 0) acc_id = appl_find ("HypView ");
+		if (acc_id >= 0)
+		{
+			CHAR *path = help_path;
+			snprintf (help_path, sizeof (help_path), "%sHELP\\REALTIM5.HYP*%s", app_path, help_key);
+			for (c = help_path; *c; c++) if (*c == '/') *c = '\\';
+			msg_buff[0] = 0x4711; /* VA_START */
+			msg_buff[1] = gl_apid;
+			memcpy (&msg_buff[3], &path, sizeof (path));
+			return appl_write (acc_id, 16, msg_buff);
+		}
+	}
+
+	acc_id = appl_find (AC_NAME);
+	if (acc_id < 0) return FALSE;
 	
 	msg_buff[0] = AC_HELP;					/* magic message number 	*/
 	msg_buff[1] = gl_apid;					/* my own id				*/

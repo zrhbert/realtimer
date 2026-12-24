@@ -124,9 +124,12 @@ RTM_UNUSED_SRCS = \
 
 OBJS = $(patsubst src/%.c,$(BUILD_DIR)/%.o,$(SRCS))
 
-.PHONY: all clean st test test-tt force-build-date
+.PHONY: all clean st test test-tt test-color force-build-date help-docs
 
 all: $(TARGET) $(TARGET_DEBUG)
+
+help-docs:
+	python3 tools/build_help.py --check
 
 # 68000 / no-FPU variant (plain ST and other machines without a 68882).
 # Own object directory and PRG names, so it coexists with the TT build.
@@ -145,6 +148,10 @@ test:
 test-tt:
 	$(MAKE) CPU=-m68020-60 BUILD_DIR=build build/regtest.prg
 	python3 tools/test_regressions.py build/regtest.prg --machine tt --timeout 240
+
+test-color:
+	$(MAKE) CPU=-m68020-60 BUILD_DIR=build build/regtest.prg
+	python3 tools/test_regressions.py build/regtest.prg --machine tt --color --timeout 240
 
 TEST_SRCS = tests/main.c tests/global.c tests/var.c tests/puf.c tests/tra.c tests/a3d.c tests/cmi.c tests/lfo.c tests/mtr.c tests/objects.c tests/ed4.c tests/ec4.c \
 	tests/cmo.c tests/dispobj.c tests/menu.c tests/help.c tests/midikern.c

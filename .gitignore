@@ -4,6 +4,8 @@
 *.ACC
 *.PRX
 *.app
+EHYPVIEW/
+/GEMSYS/GUIDES/EHYPVIEW.*
 MIDSHARE/.DS_Store
 NEODESK.DAT
 thing.idx

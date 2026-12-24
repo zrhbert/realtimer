@@ -502,8 +502,10 @@ PRIVATE VOID create_displayobs (WINDOWP window)
 		a.x = 0 * w;
 		a.w = w * (WORD)strlen(s);
 		a.h = h;
-		sprintf (s, "%d", signal);
-		CrtTextDOInsert (window, 0, 0, &a, 0, s);
+		{
+			DISPOBJP label = CreateSignalTextDispobj (window, signal, &a);
+			if (label) list_insert (window->dispobjs, list_new_el (label));
+		}
 		strcpy (s, " %4ld");
 		a.x = a.x + a.w;
 		a.w = w * 5;

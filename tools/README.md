@@ -48,6 +48,14 @@ creates the image, so setups saved in the emulator survive later runs; use
 `C:\REALTIM5.PRG`. `--fast-ram` sets FastRAM in MB, `--emutos` selects a
 different ROM, and `--app` selects a different MacAranym bundle.
 
+`C:\EHYPVIEW\EHYPVIEW.PRG` is EHypView 2.18;
+`C:\HELP\REALTIM5.HYP` is the module guide. The guide is also copied to
+`C:\GEMSYS\GUIDES`. It is installed as `ST-GUIDE.ACC` by default so
+single-tasking TOS can use it from Help. `--no-ehypview-accessory` opts out.
+`--ehypview DIR`
+selects a checkout or extracted EHypView release; otherwise the launcher
+downloads v2.18. Quit ARAnyM before syncing its image.
+
 Screen size: EmuTOS itself only offers 640×480 on ARAnyM. By default the
 launcher therefore also installs fVDI with ARAnyM's NatFeat screen driver
 (`AUTO\FVDI.PRG`, `GEMSYS\ARANYM.SYS` and a generated `FVDI.SYS`). The screen
@@ -182,15 +190,41 @@ Requirements: Python 3 (no extra packages) and the Hatari bundled with the
 *Atari ST Dev* VS Code extension. Nothing has to be installed in the
 emulated system.
 
+`make help-docs` checks the Markdown-derived ST-Guide source and compiled
+hypertext in `HELP/`. `make test-color` runs the TT regressions in colour
+mode; `tools/bench.py --color --open cmo a3d` profiles colour drawing.
+
 ### Running it
 
 ```sh
 tools/hatari_control.py                                   # interactive prompt
 tools/hatari_control.py --script tools/smoke.hatari       # scripted session
 tools/hatari_control.py -c "wait 20; screenshot a; key F8; wait 2; screenshot b; quit"
-tools/hatari_control.py --machine tt --color              # TT medium, like "Debug in Hatari (TT-color)"
+tools/hatari_control.py --machine tt --color              # TT medium, 640x480/16 colours (VGA monitor)
+tools/hatari_control.py --machine tt --vdi-width 896 --vdi-height 672 --vdi-planes 4
 tools/hatari_control.py --prg rt5run.prg --no-fast        # stripped PRG, normal speed
 ```
+
+`--machine tt --color` selects the native TT medium resolution (640x480,
+16 colours). For a larger extended VDI screen, use `--vdi` alone for
+896x672/4 planes, or set `--vdi-width`, `--vdi-height` and `--vdi-planes`
+explicitly. Any of those options enables VDI; widths are 321-2048 and
+heights 201-1280. Hatari limits the framebuffer to 300 KB: 1280x960 is
+available with 2 planes (4 colours), not 4 planes (16 colours). For 16
+colours use 896x672 or smaller. The raw `--hatari-opts` form remains supported.
+Extended VDI also detaches the saved SCSI boot disk by default to avoid
+WDIALOG/NVDI startup conflicts; use `--hatari-opts '--scsi 0=path.img'`
+only if you explicitly want that disk.
+
+To read module help directly, open `HELP/REALTIM5.HYP` in EHypView.
+For Hatari, use `--ehypview` to install EHypView in the workspace, then
+start `C:\EHYPVIEW\EHYPVIEW.PRG`. It also installs `ST-GUIDE.ACC` in the
+workspace root; if Hatari boots from a different disk, copy the accessory
+to that boot disk's root. The workspace is the GEMDOS C: drive when launched with
+`--hatari-opts '--gemdos-drive C --scsi 0=none'`; the file is then
+`C:\HELP\REALTIM5.HYP`. In ARAnyM it is synced to `C:\HELP\REALTIM5.HYP`;
+with `--hostfs` it is `H:\HELP\REALTIM5.HYP`. The module Help buttons send
+the matching node to EHypView when it is running.
 
 From VS Code: task **Hatari: control session** (builds first, then opens
 the prompt in the terminal) or **Hatari: smoke test** (runs
@@ -330,6 +364,10 @@ KOO lists the current CMI assignment for signals 1-8, while playback uses
 the assignments recorded in PUF. Signal 0 is the lead position and has no
 CMI output. Select **Optionen > nur Innenraum** to toggle the zoomed-in view.
 CMO resets its positions when the transport stops; KOO retains its last values.
+On colour screens, CMO markers and volume bars, A3D markers and labels, and
+KOO signal IDs share eight repeating identities. CMO inputs 1-8 and 33-40
+map to A3D/KOO signals 1-8; signal 0 is neutral. The palette is not changed.
+See [signal colours](../COLOR_PLAN.md) for the mapping and redraw strategy.
 
 CMO is an overview only: the original ROM-port mixer output is disabled,
 as are its master controls and unfinished preset actions. Numbered setups

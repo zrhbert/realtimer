@@ -160,6 +160,27 @@ PRIVATE VOID schedule_update (WINDOWP window)
 	if (window && window->milli == 0) window->milli = MILLI;
 }
 
+PRIVATE BOOLEAN cmo_pending (RTMCLASSP module)
+{
+	STAT_P status = module->status;
+	SET_P setup = module->actual->setup;
+	WORD bank = setup->midi_channel == 15 ? 0 : 1, i;
+	LIST_P header, element;
+	DISPOBJP dispobj;
+	for (i = 0; i < MAXINPUTS; i++)
+		if (status->kneu[bank][i]) return TRUE;
+	if (module->window && module->window->dispobjs)
+	{
+		header = module->window->dispobjs;
+		for (element = list_next (header); element != header; element = list_next (element))
+		{
+			dispobj = (DISPOBJP)element->key;
+			if (dispobj && dispobj->status && dispobj->status->space.kneu) return TRUE;
+		}
+	}
+	return FALSE;
+}
+
 MSH_RCVALARM_CALLBACK (receive_evts_cmo, refNum)
 {
 	MidiEvPtr	event;
@@ -837,7 +858,7 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 					dispobj->set_uni (dispobj, DOUniSpaceCrosshair, 0x0);
 					dispobj->set_uni (dispobj, DOUniSpaceDisplay, 0xFF);
 				}
-				dispobj->set_uni (dispobj, DOUniSpaceInputBase, 0);
+				dispobj->set_uni (dispobj, DOUniSpaceInputBase, obj_nr * num_signals);
 				
 			} /* if obj_nr < num_objs */
 			else
@@ -934,11 +955,10 @@ PRIVATE VOID wi_timer_mod (WINDOWP window)
 {
 	STAT_P status = Status(window);
 
-	window->milli = 0; 			/* keine Timer-Funktion mehr bis
-										zur nächsten Änderung */
+	window->milli = window->opened > 0 ? MILLI : 0;
 	if (status->new || status->reset_flag || (window->flags & WI_JUNK))
 		redraw_window(window, &window->scroll);
-	else
+	else if (window->opened <= 0 || cmo_pending (Module(window)))
 	{
 		hide_mouse ();
 		wi_start_mod (window);

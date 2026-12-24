@@ -20,6 +20,7 @@ def main():
     parser.add_argument("--hatari", help="Hatari executable")
     parser.add_argument("--tos", help="TOS image")
     parser.add_argument("--machine", choices=["st", "tt"], default="st")
+    parser.add_argument("--color", action="store_true", help="use colour instead of monochrome")
     parser.add_argument("--timeout", type=int, default=30)
     options = parser.parse_args()
 
@@ -41,7 +42,7 @@ def main():
                         else "--machine st --cpulevel 0 --cpuclock 8 --tos-res high")
         args = argparse.Namespace(
             prg=str(program), sdk=options.sdk, hatari=options.hatari,
-            tos=options.tos, machine=options.machine, color=False, zoom=None, fast=True,
+            tos=options.tos, machine=options.machine, color=options.color, zoom=None, fast=True,
             debugger=False, midi_in="", midi_out="",
             hatari_opts=machine_opts,
             screenshot_dir=str(root), log=str(log),

@@ -112,7 +112,8 @@ enum TextMode
 	TextScreen = 2,  /* Work coordinates are screen-relative */
 	TextSmall = 4,   /* Use the native 6-pixel font */
 	TextInset = 8,   /* Leave one pixel left and two pixels above the glyphs */
-	TextValue = 16   /* Format slot zero from an explicit value, not a VAR */
+	TextValue = 16,  /* Format slot zero from an explicit value, not a VAR */
+	TextColor = 32
 };
 
 enum TypeObject
@@ -266,6 +267,7 @@ typedef struct spacestatus {
 	BOOLEAN	inside;				/* Nur Innenraum anzeigen */
 	BOOLEAN	arrows;				/* XYZ Achsen mit Pfeilen */
 	BOOLEAN	numbers;				/* Numerierung an den Ecken */
+	BOOLEAN cmo;
 	WORD		line_width;			/* Strichbreite der Anzeige */
 	WORD		base;					/* Nummer des ersten 'echte' Signals (fÅr stereo, quadro, okto) */
 	WORD		form;					/* Raumform fÅr dieses Fenster */
@@ -340,6 +342,8 @@ typedef struct dispobj
 
 /****** FUNCTIONS ************************************************************/
 GLOBAL DISPOBJP CreateTextDispobj (struct window *parent, WORD type, WORD mode, RECT *area, UWORD var, STRING text);
+GLOBAL DISPOBJP CreateSignalTextDispobj (struct window *parent, WORD signal, RECT *area);
+GLOBAL WORD signal_color (WORD signal);
 GLOBAL BOOL     SetTextDispobjValue (DISPOBJP dispobj, LONG value);
 GLOBAL VOID     TextCellSize      (WORD *cell_w, WORD *cell_h);
 GLOBAL VOID     InvalidVdiTextState (VOID);

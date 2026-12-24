@@ -1970,6 +1970,7 @@ PRIVATE VOID property_open_at (WINDOWP refwindow, SO_P requested)
         if (!property_window) return;
         property_window->click = property_click;
         property_window->test = property_check_close;
+        property_window->showhelp = showhelp_obj;
         property_close_previous = property_window->close;
         property_window->close = property_close;
     }

@@ -1,4 +1,4 @@
-# Signal colour plan
+# Signal colours
 
 ## Goal
 
@@ -6,22 +6,36 @@ Give Realtimer signal displays colours similar to Cybermove: eight repeating
 colours based on signal identity, consistent across graphics modes and
 displays. This is not a redesign of GEM dialogs and menus.
 
-## Approach
+## Mapping
 
-1. Start with CMO. Add coloured signal markers and volume bars while keeping
-   connecting lines neutral. Track each signal's index within its system
-   independently of its position in a cube, so its colour stays stable
-   across graphics modes and both systems.
-2. Adapt the display-object drawing in `src/dispobj.c` for reliable colour
-   updates. The current 3D and top-view paths use XOR to erase old graphics;
-   investigate a colour-safe redraw strategy that handles overlaps, clipping,
-   window exposure and resizing without leaving trails.
-3. Extend the scheme to A3D and KOO. Determine and document how their local
-   signal numbers correspond to CMO's MIDI inputs before sharing colours;
-   these modules do not necessarily display the same data source.
-4. Detect the available display colours and approximate Cybermove's hues
-   using existing VDI palette entries. Avoid changing the system-wide palette.
-   Preserve the existing monochrome rendering on monochrome displays.
+| Identity | CMO system 1 | CMO system 2 | A3D / KOO |
+| --- | --- | --- | --- |
+| Guide | none | none | signal 0, black |
+| 1 | input 1 | input 33 | signal 1 |
+| 2 | input 2 | input 34 | signal 2 |
+| 3 | input 3 | input 35 | signal 3 |
+| 4 | input 4 | input 36 | signal 4 |
+| 5 | input 5 | input 37 | signal 5 |
+| 6 | input 6 | input 38 | signal 6 |
+| 7 | input 7 | input 39 | signal 7 |
+| 8 | input 8 | input 40 | signal 8 |
+
+The eight identities repeat: CMO input `n` uses `(n - 1) % 8`.
+CMO's two systems therefore repeat the same palette; cube grouping and
+graphic mode do not change it. A3D and KOO display PUF variables and
+not necessarily the same MIDI source as CMO, so their mapping is by local
+signal identity, not by incoming MIDI port/channel.
+
+CMO uses coloured signal markers and volume bars; connecting lines remain
+neutral. A3D uses coloured markers, top-view labels and gauges; KOO colours
+its signal ID. Overlapping 3D markers use a small offset cluster. The existing
+VDI palette is queried, not changed: the nearest available entry is selected
+for each hue; limited palettes repeat colours and monochrome stays black.
+
+Colour redraws clear and repaint the affected work rectangle in replace
+mode, rather than XOR-erasing old coloured pixels. The existing AES clipping
+and rectangle-list paths are retained; monochrome retains the original XOR
+path. Unchanged positions and volumes skip incremental colour redraws.
 
 ## Validation
 
@@ -29,9 +43,22 @@ displays. This is not a redesign of GEM dialogs and menus.
 - Exercise movement, overlapping signals and windows, clipping, exposure,
   resizing and repeated redraws; check for trails and corrupted graphics.
 - Test monochrome and colour modes, including limited palettes.
-- Run the existing ST and TT regression tests, then measure redraw cost and
-  MIDI responsiveness under emulation and on a physical TT.
+- Run `make test`, `make test-tt` and `make test-color`. The colour target
+  exercises TT 16-colour mode and the existing CMO/A3D redraw and clipping
+  regressions; the ST and TT mono targets retain XOR rendering.
+- `python3 tools/bench.py issue19-color-vga --color --open cmo a3d` measures a
+  4,200-VBL TT colour window with both displays open. The selected function
+  report includes CMO MIDI handling and display redraws.
+- Physical TT hardware was not available in this session; MIDI latency and
+  redraw cost on real hardware remain unverified.
 
-A tested CMO-first version was roughly estimated at a few days; A3D/KOO and
-physical-hardware tuning are additional. Reassess after prototyping the redraw
-strategy.
+Measured in Hatari (TT VGA, 640x480/16 colours, EmuTOS, 4,200 VBLs)
+against the same build in TT monochrome (1280x960): 68.84 versus 57.67
+seconds of attributed CPU time; the colour VBL rate is lower. Program
+cycles were 956,361,984 versus 822,331,328 (+16.3% for the longer window,
+about -2.6% after normalizing to time). `DrawSpace` rose from 615,240 to
+4,067,648 cycles (about 5.5x per second); `update_dispobjs` rose from
+8,470,556 to 21,079,560 (about 2.1x per second). `VolSpace` fell from
+561,460 to 399,096 (about -40% per second). `receive_evts_cmo`,
+`MidiTask` and `MidiSendIm` were within 0.3% per second of monochrome.
+These are CPU attribution figures, not end-to-end MIDI latency.

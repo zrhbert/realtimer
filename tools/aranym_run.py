@@ -39,6 +39,8 @@ import shutil
 import subprocess
 import sys
 
+import ehypview
+
 HERE = os.path.dirname(os.path.abspath(__file__))
 WORKSPACE = os.path.dirname(HERE)
 OUT = os.path.join(WORKSPACE, "build", "aranym")
@@ -115,13 +117,16 @@ def create_image():
         subprocess.run(["hdiutil", "detach", dev], capture_output=True)
 
 
-def emudesk_inf(autorun):
+def emudesk_inf(autorun, hypview=False):
     """The working tree's EMUDESK.INF with an autorun entry. The #E line is
     dropped: its saved resolution is an ST one, ARAnyM boots in VGA modes.
     The AES only scans the first 300 bytes for #Z, so it goes first."""
     with open(os.path.join(WORKSPACE, "EMUDESK.INF"), "rb") as f:
         lines = f.read().replace(b"\r\n", b"\n").split(b"\n")
     lines = [l for l in lines if l and not l.startswith((b"#E", b"#Z"))]
+    if hypview:
+        lines = [l for l in lines if not l.startswith(b"#G 06 FF *.HYP@")]
+        lines.append(b"#G 06 FF *.HYP@ C:\\EHYPVIEW\\EHYPVIEW.PRG@ 000 @")
     lines.insert(0, b"#Z 01 " + autorun.encode() + b"@")
     return b"\r\n".join(lines) + b"\r\n"
 
@@ -217,7 +222,7 @@ def install(mnt, files, names, extra):
             os.remove(os.path.join(mnt, dst))
 
 
-def sync(prg, with_data, fvdi, size, hostfs):
+def sync(prg, with_data, fvdi, size, hostfs, hypview=None, hypview_accessory=True):
     dev, mnt = attach(mount=True)
     try:
         if hostfs:
@@ -232,8 +237,18 @@ def sync(prg, with_data, fvdi, size, hostfs):
             for pattern in PROGRAM_FILES:
                 for src in glob.glob(os.path.join(WORKSPACE, pattern)):
                     shutil.copyfile(src, os.path.join(mnt, os.path.basename(src).upper()))
+            help_src = os.path.join(WORKSPACE, "HELP")
+            if os.path.isdir(help_src):
+                copy_tree(help_src, os.path.join(mnt, "HELP"))
+        ehypview.install(mnt, hypview, hypview_accessory)
+        old = os.path.join(mnt, "HYPVIEW.APP")
+        if os.path.exists(old):
+            os.remove(old)
+        help_src = os.path.join(WORKSPACE, "HELP")
+        if os.path.isdir(help_src):
+            copy_tree(help_src, os.path.join(mnt, "GEMSYS", "GUIDES"))
         with open(os.path.join(mnt, "EMUDESK.INF"), "wb") as f:
-            f.write(emudesk_inf(autorun))
+            f.write(emudesk_inf(autorun, True))
         install(mnt, hostfs, HOSTFS_FILES, {"AUTO/BDCONFIG.SYS": BDCONFIG})
         install(mnt, fvdi if size else None, FVDI_FILES,
                 {"FVDI.SYS": fvdi_sys(size) if size else b""})
@@ -350,6 +365,12 @@ def main():
                     help="folder with auto/fvdi.prg, gemsys/aranym.sys and, for --hostfs, "
                          "auto/betados.prg and auto/hostfs.dos "
                          "(default: ~/Documents/aranym_files/drive_c)")
+    ap.add_argument("--ehypview", "--hypview", dest="hypview", default=os.environ.get("EHYPVIEW_DIR"),
+                    help="EHypView checkout or release directory (downloads v2.18 if absent)")
+    ap.add_argument("--ehypview-accessory", "--hypview-accessory", dest="hypview_accessory", action="store_true",
+                    default=True, help="install EHypView as ST-GUIDE.ACC (default)")
+    ap.add_argument("--no-ehypview-accessory", dest="hypview_accessory", action="store_false",
+                    help="install only the standalone EHypView program")
     ap.add_argument("--refresh", type=int, default=1,
                     help="repaint the window every N 50 Hz VBLs (default: 1 = 50 Hz; "
                          "ARAnyM's own default is 2 = 25 Hz)")
@@ -366,6 +387,7 @@ def main():
     hostfs = find_files(a.drivers, HOSTFS_FILES) if a.hostfs else None
     if a.hostfs and not hostfs:
         sys.exit(f"--hostfs needs auto/betados.prg and auto/hostfs.dos in {a.drivers}")
+    hypview = a.hypview
 
     app = a.app or find_app()
     if not a.sync_only:
@@ -385,12 +407,15 @@ def main():
     if fresh:
         print("Creating", os.path.relpath(IMAGE, WORKSPACE))
         create_image()
-    sync(a.prg, with_data=fresh, fvdi=fvdi, size=size, hostfs=hostfs)
+    sync(a.prg, with_data=fresh, fvdi=fvdi, size=size, hostfs=hostfs, hypview=hypview,
+         hypview_accessory=a.hypview_accessory)
     if hostfs:
         print(f"Boot image ready; Realtimer runs from the workspace as {hostfs_path(a.prg)}")
     else:
         print("Synced", a.prg, "and resources" + (", SETUPS and INFOS" if fresh else ""))
     print("Screen:", "%dx%d, 256 colours (fVDI)" % size if size else "640x480 mono")
+    print("EHypView: C:\\EHYPVIEW\\EHYPVIEW.PRG and C:\\HELP\\REALTIM5.HYP"
+          + (" (ST-GUIDE.ACC enabled)" if a.hypview_accessory else ""))
     print("Midi:", {MIDI_OUT})
     if a.sync_only:
         return

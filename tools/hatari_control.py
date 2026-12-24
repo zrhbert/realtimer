@@ -10,6 +10,8 @@ Typical uses
     tools/hatari_control.py                      interactive session
     tools/hatari_control.py --script tools/smoke.hatari
     tools/hatari_control.py -c "wait 20; screenshot start; key F8; wait 2; screenshot koo; quit"
+    tools/hatari_control.py --machine tt --color
+    tools/hatari_control.py --machine tt --vdi-width 896 --vdi-height 672 --vdi-planes 4
 
 Commands (interactive, --script file or -c; '#' starts a comment)
     wait SECONDS            pause the script (emulation keeps running)
@@ -40,6 +42,8 @@ import socket
 import subprocess
 import sys
 import time
+
+import ehypview
 
 # --------------------------------------------------------------------------
 # Defaults, mirroring .vscode/launch.json and tasks.json
@@ -102,6 +106,28 @@ SHIFTED = {
 MODIFIERS = {"shift": 42, "lshift": 42, "rshift": 54, "ctrl": 29, "control": 29,
              "alt": 56, "alternate": 56}
 
+def vdi_args(args):
+    """Enable extended VDI when requested and validate Hatari's limits."""
+    width = getattr(args, "vdi_width", None)
+    height = getattr(args, "vdi_height", None)
+    planes = getattr(args, "vdi_planes", None)
+    if not (getattr(args, "vdi", False) or width is not None or height is not None or planes is not None):
+        return []
+    width = 896 if width is None else width
+    height = 672 if height is None else height
+    planes = 4 if planes is None else planes
+    if not 320 < width <= 2048:
+        raise ValueError("--vdi-width must be greater than 320 and at most 2048")
+    if not 200 < height <= 1280:
+        raise ValueError("--vdi-height must be greater than 200 and at most 1280")
+    if planes not in (1, 2, 4):
+        raise ValueError("--vdi-planes must be 1, 2 or 4")
+    if ((width + 15) // 16 * 16) * height * planes > 300 * 1024 * 8:
+        raise ValueError("extended VDI exceeds Hatari's 300 KB framebuffer limit; "
+                         "use 896x672/4 planes or 1280x960/2 planes")
+    return ["--vdi", "yes", "--vdi-width", str(width), "--vdi-height", str(height),
+            "--vdi-planes", str(planes)]
+
 
 def scancode(name):
     """Return the ST scancode for a key name or a bare number."""
@@ -151,7 +177,7 @@ class Session:
                "--control-socket", self.sock_path]
         if a.machine == "tt":
             cmd += ["--machine", "tt", "--ttram", "20", "--addr24", "off", "--memsize", "14"]
-            cmd += ["--tos-res", "ttmed"] if a.color else ["--mono"]
+            cmd += ["--monitor", "vga", "--tos-res", "ttmed"] if a.color else ["--mono"]
         else:
             cmd += ["--memsize", "4"]
             cmd += [] if a.color else ["--mono"]
@@ -160,7 +186,15 @@ class Session:
         if a.debugger:
             cmd += ["--parse", os.path.join(a.sdk, "hatari", "db.ini")]
         cmd += self.midi_args()
-        cmd += shlex.split(a.hatari_opts) if a.hatari_opts else []
+        raw = shlex.split(a.hatari_opts) if a.hatari_opts else []
+        extended = vdi_args(a)
+        if extended:
+            if "--scsi" not in raw:
+                cmd += ["--scsi", "0=none"]
+            if "--gemdos-drive" not in raw:
+                cmd += ["--gemdos-drive", "C"]
+        cmd += raw
+        cmd += extended
         if a.prg:
             cmd.append(os.path.join(WORKSPACE, a.prg))
         return cmd
@@ -408,10 +442,24 @@ def main():
     ap.add_argument("--tos", help="TOS image (default: EmuTOS 1.4 1024k for ST and TT)")
     ap.add_argument("--machine", choices=["st", "tt"], default="st")
     ap.add_argument("--color", action="store_true", help="colour mode instead of mono")
+    ap.add_argument("--vdi", action="store_true",
+                    help="enable extended VDI (defaults: 896x672, 4 planes)")
+    ap.add_argument("--vdi-width", type=int, metavar="PIXELS",
+                    help="extended VDI width (321-2048); enables VDI")
+    ap.add_argument("--vdi-height", type=int, metavar="PIXELS",
+                    help="extended VDI height (201-1280); enables VDI")
+    ap.add_argument("--vdi-planes", type=int, choices=(1, 2, 4),
+                    help="extended VDI bit depth (1, 2 or 4 planes); enables VDI")
     ap.add_argument("--zoom", type=float, help="Hatari window zoom factor")
     ap.add_argument("--no-fast", dest="fast", action="store_false", help="run at normal speed")
     ap.add_argument("--debugger", action="store_true", help="also parse the SDK's db.ini (breakpoint at TEXT)")
     ap.add_argument("--hatari-opts", help="extra Hatari command line options, quoted as one string")
+    ap.add_argument("--ehypview", nargs="?", const=True, metavar="DIR",
+                    help="install EHypView into the workspace GEMDOS drive; optional checkout/release directory")
+    ap.add_argument("--ehypview-accessory", action="store_true", default=True,
+                    help="install EHypView as ST-GUIDE.ACC (default)")
+    ap.add_argument("--no-ehypview-accessory", dest="ehypview_accessory", action="store_false",
+                    help="do not install the EHypView accessory")
     ap.add_argument("--screenshot-dir", default=os.path.join(WORKSPACE, "build", "hatari-shots"))
     ap.add_argument("--log", default=os.path.join(WORKSPACE, "build", "hatari.log"))
     ap.add_argument("--socket", default="/tmp/realtimer-hatari-%d.sock" % os.getpid())
@@ -426,6 +474,15 @@ def main():
                     help="after a script, drop into the interactive prompt instead of quitting")
     ap.add_argument("-v", "--verbose", action="store_true")
     args = ap.parse_args()
+    try:
+        vdi_args(args)
+    except ValueError as error:
+        ap.error(str(error))
+    if args.ehypview:
+        viewer = ehypview.install(WORKSPACE, None if args.ehypview is True else args.ehypview,
+                                  args.ehypview_accessory)
+        print("EHypView:", viewer, "(ST-GUIDE.ACC installed)" if args.ehypview_accessory else
+              "(start EHYPVIEW.PRG from the GEMDOS drive)")
 
     session = Session(args)
     session.start()

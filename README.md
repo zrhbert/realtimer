@@ -14,6 +14,17 @@ playback and recording; MAN determines which input, calculation and output
 modules run. CMI and CMO handle the Cybermove MIDI mapping, while A3D, KOO
 and EC4 provide different views of positions and cue data.
 
+## Module help
+
+[Module documentation](docs/modules.md) is available as Markdown and as an
+interactive [ST-Guide hypertext](HELP/REALTIM5.HYP). Run EHypView
+to open a module's help page from its Help button or the Help menu. The
+ARAnyM launcher installs it as `ST-GUIDE.ACC` for single-tasking TOS; use
+`--ehypview` with the Hatari launcher to install it in the GEMDOS workspace.
+The
+plain [ST-Guide source](HELP/REALTIM5.STG) is generated alongside the binary.
+Regenerate both with `python3 tools/build_help.py`; check them with `make help-docs`.
+
 ## Modules
 
 | Module | Basic function |

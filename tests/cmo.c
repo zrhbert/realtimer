@@ -257,6 +257,7 @@ static BOOLEAN load_probe (RTMCLASSP module, LONG number)
 
 static BOOLEAN display_uni (DISPOBJP object, INT id, LONG value)
 {
+	object->uni[id] = value;
 	return TRUE;
 }
 
@@ -305,8 +306,10 @@ VOID test_cmo_show_mouse (VOID)
 
 VOID test_cmo_draw_dispobjs (WINDOWP window)
 {
+	WORD i;
 	incremental_count++;
 	if (!mouse_hidden) unprotected_draw++;
+	for (i = 0; i < MAXINPUTS; i++) display_states[i].space.kneu = FALSE;
 	if (redraw_inject)
 	{
 		redraw_inject = FALSE;
@@ -430,6 +433,29 @@ static int test_redraw_scheduling (FILE *out, SHORT source)
 		fputs ("FAIL CMO full redraw after reset or window exposure\n", out);
 		failures++;
 	}
+	windows[0].opened = 1;
+	windows[0].milli = 0;
+	wi_timer_mod (&windows[0]);
+	if (windows[0].milli != MILLI || incremental_count != 2)
+	{
+		fputs ("FAIL open CMO keeps checking for late MIDI updates without idle redraws\n", out);
+		failures++;
+	}
+	display_states[27].space.kneu = TRUE;
+	wi_timer_mod (&windows[0]);
+	if (windows[0].milli != MILLI || incremental_count != 3)
+	{
+		fputs ("FAIL open CMO retries a display object that is still dirty\n", out);
+		failures++;
+	}
+	states[0].kneu[1][27] = TRUE;
+	wi_timer_mod (&windows[0]);
+	if (windows[0].milli != MILLI || incremental_count != 4)
+	{
+		fputs ("FAIL open CMO redraws a pending MIDI update without a new alarm\n", out);
+		failures++;
+	}
+	windows[0].opened = 0;
 	return failures;
 }
 
@@ -527,6 +553,29 @@ static int test_puf_to_cmo (FILE *out, SHORT source, SHORT *second_ref)
 		fputs ("FAIL updated PUF positions reached KOO and CMO\n", out);
 		failures++;
 	}
+	{
+		LONG free_before = MidiFreeSpace ();
+		for (i = 0; i < 512; i++)
+		{
+			previous_coordinates = coordinates;
+			coordinates.koor[1].koor.x = i % 2 ? 30 : -30;
+			coordinates.koor[1].koor.y = i % 2 ? -20 : 20;
+			coordinates.koor[1].koor.z = i % 2 ? 10 : -10;
+			coordinates.koor[1].volume = i % 2 ? 100 : 101;
+			coordinates.koor[2].koor.x = i % 2 ? -40 : 40;
+			coordinates.koor[2].koor.y = i % 2 ? 15 : -15;
+			coordinates.koor[2].koor.z = i % 2 ? -5 : 5;
+			coordinates.koor[2].volume = i % 2 ? 90 : 91;
+			if (!test_puf_output (&current, &previous, FALSE)) break;
+		}
+		if (i != 512 || states[0].koor[0][24].koor.x != 30 ||
+		    states[0].koor[1][0].koor.x != -40 ||
+		    MidiFreeSpace () < free_before - 64)
+		{
+			fputs ("FAIL CMO stops receiving PUF updates after sustained record/play output\n", out);
+			failures++;
+		}
+	}
 	return failures;
 }
 
@@ -572,6 +621,15 @@ int test_cmo (FILE *out)
 		windows[i].dispobjs = &head;
 		states[i].num_spaces = MAXINPUTS;
 	}
+	states[0].new = TRUE;
+	wi_start_mod (&windows[0]);
+	if (displays[0].uni[DOUniSpaceInputBase] != 0 ||
+	    displays[31].uni[DOUniSpaceInputBase] != 31)
+	{
+		fputs ("FAIL CMO cube refresh retains each signal's input base\n", out);
+		failures++;
+	}
+	states[0].new = FALSE;
 
 	if (!MidiInternalStart ())
 	{

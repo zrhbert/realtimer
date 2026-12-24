@@ -27,7 +27,7 @@ static VOID test_help_close_window (WINDOWP window);
 
 extern BOOLEAN open_dialog (WORD icon);
 
-static short accessory_available, write_succeeds;
+static short accessory_available, guide_available, write_succeeds;
 static short writes, destination, message_length;
 static int status_closes;
 static WORD words[8];
@@ -69,6 +69,7 @@ VOID test_help_close_window (WINDOWP window)
 
 static short test_appl_find (const char *name)
 {
+	if (guide_available && strcmp (name, "ST-GUIDE") == 0) return 8;
 	return accessory_available && strcmp (name, AC_NAME) == 0 ? 7 : -1;
 }
 
@@ -277,6 +278,47 @@ int test_help (FILE *out)
 	if (help_rtm ("CMI") || writes != 2)
 	{
 		fputs ("FAIL PC_HELP delivery failure\n", out);
+		failures++;
+	}
+	guide_available = TRUE;
+	write_succeeds = TRUE;
+	strcpy (app_path, "C:\\");
+	if (!help_rtm ("CMI") || destination != 8 || words[0] != 0x4711 ||
+	    words[1] != gl_apid)
+	{
+		fputs ("FAIL ST-Guide receives bundled module help\n", out);
+		failures++;
+	}
+	else
+	{
+		memcpy (&keyword, &words[3], sizeof (keyword));
+		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP*CMI") != 0)
+		{
+			fputs ("FAIL ST-Guide path selects the CMI node\n", out);
+			failures++;
+		}
+	}
+	if (help_rtm ("ED4 Sound Object"))
+	{
+		memcpy (&keyword, &words[3], sizeof (keyword));
+		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP*ED4") != 0)
+		{
+			fputs ("FAIL ST-Guide editor title selects the ED4 node\n", out);
+			failures++;
+		}
+	}
+	if (help_rtm ("CMO_1"))
+	{
+		memcpy (&keyword, &words[3], sizeof (keyword));
+		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP*CMO") != 0)
+		{
+			fputs ("FAIL ST-Guide instance title selects the CMO node\n", out);
+			failures++;
+		}
+	}
+	if (!help_rtm ("UNKNOWN") || destination != 7 || words[0] != AC_HELP)
+	{
+		fputs ("FAIL non-module help still falls back to PC_HELP\n", out);
 		failures++;
 	}
 	gl_apid = old_apid;
