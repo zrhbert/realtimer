@@ -543,13 +543,14 @@ GLOBAL WINDOWP create_window (UWORD kind, WORD class)
 /*****************************************************************************/
 
 LOCAL VOID clamp_window_rect (RECT *rect)
-
 {
   LONG right, bottom;
 
   right  = (LONG)desk.x + desk.w;
   bottom = (LONG)desk.y + desk.h;
 
+  if (rect->w > desk.w) rect->w = desk.w;
+  if (rect->h > desk.h) rect->h = desk.h;
   if (rect->w >= desk.w)
     rect->x = desk.x;
   else if (rect->x < desk.x)
@@ -564,6 +565,25 @@ LOCAL VOID clamp_window_rect (RECT *rect)
   else if ((LONG)rect->y + rect->h > bottom)
     rect->y = (WORD)(bottom - rect->h);
 } /* clamp_window_rect */
+
+GLOBAL VOID clamp_window_window (WINDOWP window)
+{
+	RECT outer, work;
+	WORD dx = window->scroll.x - window->work.x;
+	WORD dy = window->scroll.y - window->work.y;
+	WORD dw = window->work.w - window->scroll.w;
+	WORD dh = window->work.h - window->scroll.h;
+	wind_calc (WC_BORDER, window->kind, window->work.x, window->work.y,
+	           window->work.w, window->work.h, &outer.x, &outer.y, &outer.w, &outer.h);
+	clamp_window_rect (&outer);
+	wind_calc (WC_WORK, window->kind, outer.x, outer.y, outer.w, outer.h,
+	           &work.x, &work.y, &work.w, &work.h);
+	window->work = work;
+	window->scroll.x = work.x + dx;
+	window->scroll.y = work.y + dy;
+	window->scroll.w = work.w - dw;
+	window->scroll.h = work.h - dh;
+}
 
 /*****************************************************************************/
 /* Lösche Fenster                                                            */
@@ -643,7 +663,6 @@ GLOBAL BOOLEAN open_window (WINDOWP window)
 {
   WORD    wh, i;
   RECT    r;
-  WORD    dx, dy;
   WORD    xy [4];
   WORD    newtop;
   WINDOWP untopped;
@@ -660,20 +679,7 @@ GLOBAL BOOLEAN open_window (WINDOWP window)
       load_setup_dialog_position (window);
       setup_dialog_snapshot (window);
       if (window->class != DESK)
-      {
-        wind_calc (WC_BORDER, window->kind,
-                   window->work.x, window->work.y, window->work.w, window->work.h,
-                   &r.x, &r.y, &r.w, &r.h);
-        dx = r.x;
-        dy = r.y;
-        clamp_window_rect (&r);
-        dx = r.x - dx;
-        dy = r.y - dy;
-        window->work.x += dx;
-        window->work.y += dy;
-        window->scroll.x += dx;
-        window->scroll.y += dy;
-      } /* if */
+        clamp_window_window (window);
 
       if (window->class == DESK)
         wh = DESK;

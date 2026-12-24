@@ -22,5 +22,8 @@ tools/__pycache__/
 # Realtimer rewrites these at runtime with drive letters and window positions
 INFOS/*.INF
 INFOS/*.SIF
+SETUPS/WINDOWS.WIN
+SETUPS/WINDOWS.BAK
+SETUPS/WINDOWS.TMP
 FRAME.CFG
 .DS_Store

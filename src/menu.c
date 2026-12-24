@@ -20,6 +20,7 @@
 #include "disk.h"
 #include "resource.h"
 #include "realtspc.h"
+#include "win.h"
 
 #include "objects.h"
 
@@ -1023,6 +1024,9 @@ GLOBAL VOID hndl_menu (WINDOWP window, WORD title, WORD item)
 			{
 			case MSETTING :
 				msettings ();
+				break;
+			case MWIN :
+				win_open ();
 				break;
 /*
 			case MLOADFNT :

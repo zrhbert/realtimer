@@ -26,6 +26,37 @@ int test_frame (FILE *out)
 	screen_handle = vdi_handle;
 	colors = work_out[13];
 	wind_get (DESK, WF_WORKXYWH, &desk.x, &desk.y, &desk.w, &desk.h);
+	{
+		WINDOW puf = {0};
+		RECT outer, saved = desk;
+		desk.x = 0; desk.y = 0; desk.w = 800; desk.h = 600;
+		puf.class = CLASS_PUF;
+		puf.kind = NAME | CLOSER | MOVER | SIZER;
+		puf.work.x = puf.scroll.x = 769;
+		puf.work.y = puf.scroll.y = 83;
+		puf.work.w = puf.scroll.w = 470;
+		puf.work.h = 737; puf.scroll.h = 721;
+		clamp_window_window (&puf);
+		wind_calc (WC_BORDER, puf.kind, puf.work.x, puf.work.y, puf.work.w, puf.work.h,
+		           &outer.x, &outer.y, &outer.w, &outer.h);
+		if (outer.x < 0 || outer.y < 0 || outer.x + outer.w > 800 || outer.y + outer.h > 600 ||
+		    puf.scroll.h != puf.work.h - 16 || puf.scroll.w != puf.work.w)
+		{
+			fputs ("FAIL oversized PUF outer and scroll dimensions exceed desktop\n", out);
+			failures++;
+		}
+		puf.work.x = puf.scroll.x = 100;
+		puf.work.y = puf.scroll.y = 100;
+		puf.work.w = puf.scroll.w = 200;
+		puf.work.h = puf.scroll.h = 150;
+		clamp_window_window (&puf);
+		if (puf.work.x != 100 || puf.work.y != 100 || puf.work.w != 200 || puf.work.h != 150)
+		{
+			fputs ("FAIL fitting PUF window changed position or dimensions\n", out);
+			failures++;
+		}
+		desk = saved;
+	}
 	window.class = CLASS_A3D;
 	window.opened = 1;
 	window.handle = DESK;

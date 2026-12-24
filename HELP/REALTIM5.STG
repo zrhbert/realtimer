@@ -9,10 +9,10 @@ the main menu; its Help button or the Help menu opens the matching page.
 Use the links below to move between modules.
 
 Modules: @{TRA link TRA}, @{PUF link PUF}, @{MAN link MAN}, @{VAR link VAR}, @{GEN link GEN}, @{GMI link GMI}
-Modules: @{CMI link CMI}, @{CMO link CMO}, @{KOO link KOO}, @{A3D link A3D}, @{ED4 link ED4}, @{EC4 link EC4}
-Modules: @{PUFED4 link PUFED4}, @{MAA link MAA}, @{MAE link MAE}, @{MTR link MTR}, @{LFO link LFO}, @{SPG link SPG}
-Modules: @{SPO link SPO}, @{SPS link SPS}, @{SYN link SYN}, @{PAR link PAR}, @{EFF link EFF}, @{COI link COI}
-Modules: @{POW link POW}, @{BIG link BIG}, @{LOGIN link LOGIN}, @{SPEICHERN link SPEICHERN}, @{REALTIMER link REALTIMER}
+Modules: @{WIN link WIN}, @{CMI link CMI}, @{CMO link CMO}, @{KOO link KOO}, @{A3D link A3D}, @{ED4 link ED4}
+Modules: @{EC4 link EC4}, @{PUFED4 link PUFED4}, @{MAA link MAA}, @{MAE link MAE}, @{MTR link MTR}, @{LFO link LFO}
+Modules: @{SPG link SPG}, @{SPO link SPO}, @{SPS link SPS}, @{SYN link SYN}, @{PAR link PAR}, @{EFF link EFF}
+Modules: @{COI link COI}, @{POW link POW}, @{BIG link BIG}, @{LOGIN link LOGIN}, @{SPEICHERN link SPEICHERN}, @{REALTIMER link REALTIMER}
 @endnode
 
 @node "TRA" "Transport"
@@ -67,6 +67,15 @@ startup if all eight GEM window slots are already needed; open it from the
 menu after closing another window.
 
 Related: @{GEN link GEN}.
+@endnode
+
+@node "WIN" "Window setups"
+Open Optionen > WIN Window-Setups (Alt+D) to save and restore named window
+layouts. Enter a name of up to 60 characters and choose Save; saving the same
+name replaces that layout. Select a name and choose Apply to restore its
+window positions and open/closed states. Delete removes the selected layout.
+Up to eight layouts are stored in SETUPS\WINDOWS.WIN. Positions are kept
+within the current desktop; windows not present in a layout are left alone.
 @endnode
 
 @node "CMI" "Cybermove MIDI input"

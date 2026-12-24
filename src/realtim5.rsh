@@ -2627,7 +2627,7 @@ static OBJECT rs_object[] =
   EDITABLE, DISABLED, (LONG)"------------------------",
   0x0000, 0x0001, 0x0018, 0x0001,
         87,       -1,       -1, G_STRING  ,   /* Object 90  */
-  LASTOB, DISABLED, (LONG)"  WIN Window-Setups  \007D ",
+  LASTOB, NORMAL, (LONG)"  WIN Window-Setups  \007D ",
   0x0000, 0x0002, 0x0018, 0x0001,
   
   /******** Tree 1 ABOUT ****************************************************/

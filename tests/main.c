@@ -22,6 +22,7 @@ int test_help (FILE *out);
 int test_midikern (FILE *out);
 int test_ed4 (FILE *out);
 int test_ec4 (FILE *out);
+int test_win (FILE *out);
 
 int main (void)
 {
@@ -52,6 +53,7 @@ int main (void)
 	failures += test_midikern (out);
 	failures += test_ed4 (out);
 	failures += test_ec4 (out);
+	failures += test_win (out);
 	fprintf (out, "RESULT %d\n", failures);
 	if (fclose (out) != 0) return 1;
 	return failures ? 1 : 0;

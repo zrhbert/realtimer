@@ -57,6 +57,7 @@
 #define MEFF     85  /* STRING in Baum MENU */
 #define MCOO     86  /* STRING in Baum MENU */
 #define MSETTING 88  /* STRING in Baum MENU */
+#define MWIN     90  /* STRING in Baum MENU */
 
 #define ABOUT    1   /* Formular/Dialog */
 #define ABOVERNR 6   /* FTEXT in Baum ABOUT */

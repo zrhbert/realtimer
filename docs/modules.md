@@ -58,6 +58,15 @@ menu after closing another window.
 
 Related: [GEN](#gen).
 
+## WIN - Window setups
+
+Open Optionen > WIN Window-Setups (Alt+D) to save and restore named window
+layouts. Enter a name of up to 60 characters and choose Save; saving the same
+name replaces that layout. Select a name and choose Apply to restore its
+window positions and open/closed states. Delete removes the selected layout.
+Up to eight layouts are stored in `SETUPS\WINDOWS.WIN`. Positions are kept
+within the current desktop; windows not present in a layout are left alone.
+
 ## CMI - Cybermove MIDI input
 
 CMI assigns MIDI inputs to Cybermove signals. Its signal/channel/port
