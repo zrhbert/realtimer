@@ -1957,7 +1957,7 @@ GLOBAL BOOLEAN open_module_windows (VOID)
 			if (module->start_open)
 			{
 				if (saved > limit && module->class_number == CLASS_GMI)
-				{ module->start_open = FALSE; ok = FALSE; continue; }
+				{ module->start_open = FALSE; continue; }
 				if (gem_window_count () >= limit ||
 				    !(module->open_instance ? module->open_instance (module) : module->open (module->icon_number)) ||
 				    (module->window && (module->window->opened <= 0 || module->window->handle == NO_HANDLE)))

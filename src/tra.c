@@ -148,6 +148,7 @@ typedef	struct status
 	UINT	punch_in	: 1	;	/* Punch in (Aufnahmebeginn am linken Locator) */
 	UINT	punch_out: 1	;	/* Punch out (Aufnahmeende am rechten Locator) */
 	UINT	puf_sync	: 1	;	/* PUF synchron mitlaufen */
+	UINT	ed4_sync	: 1	;	/* ED4 synchron mitlaufen */
 	UINT	big_sync	: 1	;	/* BIG synchron mitlaufen */
 	UINT	big_puf_sync	: 1	;	/* BIG + PUF synchron mitlaufen */
 	LONG	leftloc;				/* Linker Locator */
@@ -1236,6 +1237,11 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 					status->new	  = TRUE;
 					window->milli = 1; /* Updaten */
 					break;
+				case VAR_ED4_PLAY:
+					status->ed4_sync = (BOOLEAN)value;
+					status->new = TRUE;
+					window->milli = 1;
+					break;
 				case VAR_BIG_PLAY:
 					status->big_sync	= (BOOLEAN)value;
 					status->new	  = TRUE;
@@ -1438,19 +1444,6 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 		show_tempo (window, (WORD)value);
 		return;
 	}
-	switch (window->exit_obj)
-	{
-		case TRABIGPUF:
-			send_variable(VAR_PUF_PLAY, TRUE);
-			send_variable(VAR_BIG_PLAY, TRUE);
-			undo_state (window->object, window->exit_obj, SELECTED);
-			draw_object (window, TRABIGPUF);
-			/*
-			draw_object (window, TRABIG);
-			draw_object (window, TRAPUF);
-			*/
-			break;
-	} /* switch */
 } /* wi_click_mod */
 
 PRIVATE VOID click_tempo (DISPOBJP object, MKINFO *mk)
@@ -1729,6 +1722,7 @@ PRIVATE VOID create_displayobs (WINDOWP window)
 	CrtObjectDOInsert (window, TRASYNC, 	VAR_SYNC_IN, ObjectCheck, MASTERONOFF);
 	CrtObjectDOInsert (window, TRASYNCLOCK, VAR_SYNC_IN_LOCKED, ObjectCheck, 0);
 	CrtObjectDOInsert (window, TRAPUF, 		VAR_PUF_PLAY, ObjectCheck, 0);
+	CrtObjectDOInsert (window, TRAED4, 		VAR_ED4_PLAY, ObjectCheck, 0);
 	CrtObjectDOInsert (window, TRABIG, 		VAR_BIG_PLAY, ObjectCheck, 0);
 	tempo = CreateObjectDispobj (window, TRATEMPO, VAR_TRA_TEMPO, ObjectValue, 0);
 	if (tempo)
@@ -1939,6 +1933,7 @@ PRIVATE RTMCLASSP create (VOID)
 		add_rcv(VAR_TRA_REW, module);		/* Message einklinken */
 		add_rcv(VAR_RECORD,   module);	/* Message einklinken */
 		add_rcv(VAR_PUF_PLAY, module);	/* Message einklinken */
+		add_rcv(VAR_ED4_PLAY, module);
 		add_rcv(VAR_BIG_PLAY, module);	/* Message einklinken */
 		add_rcv(VAR_CYCLE, module);		/* Message einklinken */
 		add_rcv(VAR_CYCLE_START, module);	/* Message einklinken */
@@ -1949,6 +1944,7 @@ PRIVATE RTMCLASSP create (VOID)
 		send_variable(VAR_TRA_CLICK, FALSE);
 		send_variable(VAR_TRA_STOP, TRUE);
 		send_variable(VAR_PUF_PLAY, TRUE);
+		send_variable(VAR_ED4_PLAY, TRUE);
 		send_variable(VAR_BIG_PLAY, TRUE);
 		send_variable(VAR_RECORD, FALSE);
 		send_variable(VAR_SYNC_OUT, TRUE);

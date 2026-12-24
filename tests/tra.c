@@ -100,6 +100,21 @@ int test_tra (FILE *out)
 	module.status = &state;
 	module.window = &window;
 	module.special = 1;
+	msg.variable = VAR_ED4_PLAY; msg.value = TRUE;
+	message (&module, SET_VAR, &msg);
+	if (!state.ed4_sync || rs_tedinfo[24].te_ptext[0] != 'E' ||
+	    rs_tedinfo[24].te_ptext[1] != 'D' || rs_tedinfo[24].te_ptext[2] != '4')
+	{
+		fputs ("FAIL TRA ED4 button is independent and labeled ED4\n", out);
+		failures++;
+	}
+	msg.variable = VAR_PUF_PLAY; msg.value = FALSE;
+	message (&module, SET_VAR, &msg);
+	if (state.puf_sync || !state.ed4_sync)
+	{
+		fputs ("FAIL TRA PUF toggle changes ED4 activation\n", out);
+		failures++;
+	}
 	tra_module = &module;
 	modulep[1] = &module;
 	state.play = TRUE;

@@ -16,14 +16,14 @@ static WIN_LAYOUT layouts[WIN_LAYOUTS];
 static CHAR field[WIN_NAME_LEN + 1], rows[WIN_LAYOUTS][WIN_NAME_LEN + 1];
 static CHAR template[WIN_NAME_LEN + 1] = "____________________________________________________________";
 static CHAR valid[] = "XXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXXX";
-static TEDINFO field_info = { field, template, valid, SMALL, 0, TE_LEFT, 0x1180, 0, -1, 61, 61 };
+static TEDINFO field_info = { field, template, valid, IBM, 0, TE_LEFT, 0x1180, 0, -1, 61, 61 };
 
 static OBJECT tree[] =
 {
-	{ -1, 1, WCLOSE, G_BOX, NONE, OUTLINED, (LONG)0x00001100L, 0, 0, 520, 249 },
+	{ -1, 1, WCLOSE, G_BOX, NONE, OUTLINED, (LONG)0x00001100L, 0, 0, 560, 249 },
 	{ 2, -1, -1, G_STRING, NONE, NORMAL, (LONG)"WIN - Window setups", 12, 8, 480, 16 },
 	{ 3, -1, -1, G_STRING, NONE, NORMAL, (LONG)"Name:", 12, 32, 48, 16 },
-	{ 4, -1, -1, G_FTEXT, EDITABLE, NORMAL, (LONG)&field_info, 60, 32, 448, 16 },
+	{ 4, -1, -1, G_FTEXT, EDITABLE, NORMAL, (LONG)&field_info, 60, 32, 480, 20 },
 	{ 5, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[0], 12, 58, 496, 18 },
 	{ 6, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[1], 12, 78, 496, 18 },
 	{ 7, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[2], 12, 98, 496, 18 },
@@ -271,6 +271,15 @@ static VOID refresh (WORD count, WORD selected)
 	}
 }
 
+static VOID flush_redraws (VOID)
+{
+	WINDOWP opened[MAX_EXT_GEMWIND + 1];
+	WORD count = num_windows (NIL, SRCH_OPENED, opened), i;
+	for (i = count - 1; i >= 0; i--)
+		if (opened[i] && opened[i]->handle != NO_HANDLE)
+			redraw_window (opened[i], &opened[i]->work);
+}
+
 GLOBAL VOID win_open (VOID)
 {
 	STR128 filename;
@@ -286,7 +295,9 @@ GLOBAL VOID win_open (VOID)
 	}
 	field[0] = 0;
 	refresh (count, selected);
+	tree[WFIELD].ob_height = max (20, gl_hchar + 4);
 	form_center (tree, &x, &y, &w, &h);
+	flush_redraws ();
 	form_dial (FMD_START, 0, 0, 0, 0, x, y, w, h);
 	objc_draw (tree, ROOT, MAX_DEPTH, x, y, w, h);
 	while (!done)
@@ -331,10 +342,12 @@ GLOBAL VOID win_open (VOID)
 		}
 		else if (button == WAPPLY && selected >= 0)
 		{
-			done = TRUE;
 			form_dial (FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
 			if (!win_apply (&layouts[selected]))
 				open_alert ("[3][Some windows could not be opened|or positioned.][OK]");
+			flush_redraws ();
+			form_dial (FMD_START, 0, 0, 0, 0, x, y, w, h);
+			objc_draw (tree, ROOT, MAX_DEPTH, x, y, w, h);
 		}
 		else if (button == WDELETE && selected >= 0)
 		{
@@ -359,5 +372,5 @@ GLOBAL VOID win_open (VOID)
 		}
 		else if (button == WCLOSE) done = TRUE;
 	}
-	if (button != WAPPLY) form_dial (FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
+	form_dial (FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
 }

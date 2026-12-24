@@ -37,6 +37,33 @@ static void alias_receiver (RTMCLASSP module, WORD type, VOID *data)
 int test_var (FILE *out)
 {
 	int failures = 0;
+	{
+		SETUP edited = {0};
+		EDIT edit = {0};
+		RTMCLASS module = {0};
+		WORD i, offset;
+		CHAR text[16];
+		OBJECT *saved = var_setup;
+		static OBJECT fields[VARQUELLE21 + 50];
+		static TEDINFO ted[MAXSETVARS];
+		static CHAR buffers[MAXSETVARS][16];
+		var_setup = fields;
+		edit.setup = &edited; module.edited = &edit;
+		for (i = 0; i < MAXSETVARS; i++) edited.quelle[i] = 0;
+		for (i = 0; i < MAXSETVARS; i++)
+		{
+			offset = doffset (i);
+			ted[i].te_ptext = buffers[i]; ted[i].te_txtlen = sizeof (buffers[i]);
+			var_setup[VARQUELLE1 + offset].ob_spec.tedinfo = &ted[i];
+			sprintf (text, "%d", 100 + i);
+			set_ptext (var_setup, VARQUELLE1 + offset, text);
+		}
+		get_dbox (&module);
+		for (i = 0; i < MAXSETVARS; i++)
+			if (edited.quelle[i] != 100 + i)
+			{ fputs ("FAIL VAR dialog reads source fields from all four columns\n", out); failures++; break; }
+		var_setup = saved;
+	}
 
 	vars.status = &state;
 	first.message = first_receiver;

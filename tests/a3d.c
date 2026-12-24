@@ -4,11 +4,31 @@
 #define draw_dispobjs test_a3d_draw_dispobjs
 #define hide_mouse test_a3d_hide_mouse
 #define show_mouse test_a3d_show_mouse
+#define search_window_object test_a3d_search_window_object
+#define top_window test_a3d_top_window
 #include "../src/a3d.c"
+#undef search_window_object
+#undef top_window
+extern WINDOWP search_window_object (WORD class, WORD mode, OBJECT *object);
+extern VOID top_window (WINDOWP window);
 
 static WORD popup_choice, popup_center;
 static int mouse_hidden, unprotected_draw, redraw_count, inject_update;
 static RTMCLASS module;
+static WINDOWP setup_target;
+static WINDOW setup_dialog;
+static BOOLEAN capture_setup;
+
+WINDOWP test_a3d_search_window_object (WORD class, WORD mode, OBJECT *object)
+{
+	if (capture_setup) return &setup_dialog;
+	return search_window_object (class, mode, object);
+}
+VOID test_a3d_top_window (WINDOWP window)
+{
+	if (capture_setup) { setup_target = window; return; }
+	top_window (window);
+}
 
 WORD test_a3d_popup_menu (OBJECT *tree, WORD obj, WORD x, WORD y,
                          WORD center, BOOLEAN relative, WORD buttons)
@@ -169,6 +189,18 @@ int test_a3d (FILE *out)
 	window.module = &module;
 	window.object = a3d_setup;
 	sel_window = &window;
+	{
+		MKINFO key = {0}; WORD title, item;
+		key.alt = TRUE; key.scan_code = 0x1f; key.kreturn = 0x1f00;
+		if (a3d_menu[8].ob_head != MA3DSETUPS || a3d_menu[MA3DSETUPS].ob_next != MA3DINFOANZEIG ||
+		    a3d_menu[30].ob_head != MA3DINNENRAUM || !is_menu_key (a3d_menu, &key, &title, &item) ||
+		    title != MA3DINFO || item != MA3DSETUPS)
+		{ fputs ("FAIL A3D Info menu and Alt+S route to Setups\n", out); failures++; }
+		setup_dialog.opened = 1; capture_setup = TRUE;
+		handle_menu_mod (&window, MA3DINFO, MA3DSETUPS);
+		capture_setup = FALSE;
+		if (setup_target != &setup_dialog) { fputs ("FAIL A3D Info > Setups opens dialog\n", out); failures++; }
+	}
 
 	handle_menu_mod (&window, MA3DFORMS, MA3DDRAUFSICHT);
 	update_menu_mod (&window);

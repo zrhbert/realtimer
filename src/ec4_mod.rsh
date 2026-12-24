@@ -499,7 +499,7 @@ static OBJECT rs_object[] =
   /******** Tree 5 EC4_CUE ****************************************************/
         -1,        1, EC4CUELAST, G_BOX     ,   /* Object 0  */
   NONE, NORMAL, (LONG)0x00021101L,
-  0x0000, 0x0000, 0x0455, 0x0812,
+  0x0000, 0x0000, 0x044D, 0x0810,
         21,        2, EC4EXITTIME, G_BOX     ,   /* Object 1  */
   NONE, NORMAL, (LONG)0x00011101L,
   0x0001, 0x0001, 0x0418, 0x0805,
@@ -652,7 +652,7 @@ static OBJECT rs_object[] =
   0x0404, 0x0003, 0x0004, 0x0001,
         61, EC4SIG2 , EC4SIG2OFFZ, G_BOX     ,   /* Object 51  */
   NONE, NORMAL, (LONG)0x00011101L,
-  0x040B, 0x0807, 0x0409, 0x0805,
+  0x040A, 0x0807, 0x0409, 0x0805,
         53,       -1,       -1, G_TEXT    ,   /* Object 52 EC4SIG2 */
   NONE, DRAW3D, (LONG)&rs_tedinfo[36],
   0x0001, 0x0000, 0x0005, 0x0001,
@@ -682,7 +682,7 @@ static OBJECT rs_object[] =
   0x0404, 0x0004, 0x0004, 0x0001,
         71, EC4SIG3 ,       70, G_BOX     ,   /* Object 61  */
   NONE, NORMAL, (LONG)0x00011101L,
-  0x0016, 0x0807, 0x0409, 0x0805,
+  0x0014, 0x0807, 0x0409, 0x0805,
         63,       -1,       -1, G_TEXT    ,   /* Object 62 EC4SIG3 */
   NONE, DRAW3D, (LONG)&rs_tedinfo[41],
   0x0001, 0x0000, 0x0005, 0x0001,
@@ -712,7 +712,7 @@ static OBJECT rs_object[] =
   0x0404, 0x0004, 0x0004, 0x0001,
         81, EC4SIG4 ,       80, G_BOX     ,   /* Object 71  */
   NONE, NORMAL, (LONG)0x00011101L,
-  0x0420, 0x0807, 0x0409, 0x0805,
+  0x041D, 0x0807, 0x0409, 0x0805,
         73,       -1,       -1, G_TEXT    ,   /* Object 72 EC4SIG4 */
   NONE, DRAW3D, (LONG)&rs_tedinfo[46],
   0x0001, 0x0000, 0x0005, 0x0001,
@@ -742,7 +742,7 @@ static OBJECT rs_object[] =
   0x0404, 0x0004, 0x0004, 0x0001,
         91, EC4SIG5 ,       90, G_BOX     ,   /* Object 81  */
   NONE, NORMAL, (LONG)0x00011101L,
-  0x002B, 0x0807, 0x0409, 0x0805,
+  0x0027, 0x0807, 0x0409, 0x0805,
         83,       -1,       -1, G_TEXT    ,   /* Object 82 EC4SIG5 */
   NONE, DRAW3D, (LONG)&rs_tedinfo[51],
   0x0001, 0x0000, 0x0005, 0x0001,
@@ -772,7 +772,7 @@ static OBJECT rs_object[] =
   0x0404, 0x0004, 0x0004, 0x0001,
        101, EC4SIG6 ,      100, G_BOX     ,   /* Object 91  */
   NONE, NORMAL, (LONG)0x00011101L,
-  0x0435, 0x0807, 0x0409, 0x0805,
+  0x0430, 0x0807, 0x0409, 0x0805,
         93,       -1,       -1, G_TEXT    ,   /* Object 92 EC4SIG6 */
   NONE, DRAW3D, (LONG)&rs_tedinfo[56],
   0x0001, 0x0000, 0x0005, 0x0001,
@@ -802,7 +802,7 @@ static OBJECT rs_object[] =
   0x0404, 0x0004, 0x0004, 0x0001,
        111, EC4SIG7 ,      110, G_BOX     ,   /* Object 101  */
   NONE, NORMAL, (LONG)0x00011101L,
-  0x0040, 0x0807, 0x0409, 0x0805,
+  0x003A, 0x0807, 0x0409, 0x0805,
        103,       -1,       -1, G_TEXT    ,   /* Object 102 EC4SIG7 */
   NONE, DRAW3D, (LONG)&rs_tedinfo[61],
   0x0001, 0x0000, 0x0005, 0x0001,
@@ -832,7 +832,7 @@ static OBJECT rs_object[] =
   0x0404, 0x0004, 0x0004, 0x0001,
   EC4CUEPREVIOUS, EC4SIG8 ,      120, G_BOX     ,   /* Object 111  */
   NONE, NORMAL, (LONG)0x00011101L,
-  0x044A, 0x0807, 0x0409, 0x0805,
+  0x0443, 0x0807, 0x0409, 0x0805,
        113,       -1,       -1, G_TEXT    ,   /* Object 112 EC4SIG8 */
   NONE, DRAW3D, (LONG)&rs_tedinfo[66],
   0x0001, 0x0000, 0x0005, 0x0001,
@@ -865,34 +865,34 @@ static OBJECT rs_object[] =
   0x0001, 0x000E, 0x0003, 0x0002,
   EC4CUEDELETE,       -1,       -1, G_BUTTON  ,   /* Object 122 EC4CUENEXT */
   SELECTABLE, NORMAL, (LONG)"~+",
-  0x0012, 0x000E, 0x0003, 0x0002,
+  0x000E, 0x000E, 0x0003, 0x0002,
   EC4CUEINSERT,       -1,       -1, G_BUTTON  ,   /* Object 123 EC4CUEDELETE */
   SELECTABLE, NORMAL, (LONG)"~Delete",
-  0x002A, 0x000E, 0x0009, 0x0002,
+  0x002F, 0x000E, 0x0007, 0x0002,
   EC4CUESTANDARD,       -1,       -1, G_BUTTON  ,   /* Object 124 EC4CUEINSERT */
   SELECTABLE, NORMAL, (LONG)"~Insert",
-  0x0034, 0x000E, 0x0009, 0x0002,
+  0x0037, 0x000E, 0x0007, 0x0002,
   EC4CUEHELP,       -1,       -1, G_BUTTON  ,   /* Object 125 EC4CUESTANDARD */
   SELECTABLE, NORMAL, (LONG)"~First",
-  0x0016, 0x000E, 0x0009, 0x0002,
+  0x0021, 0x000E, 0x0006, 0x0002,
   EC4CUECANCEL,       -1,       -1, G_FTEXT   ,   /* Object 126 EC4CUEID */
   EDITABLE, NORMAL, (LONG)&cue_id_ted,
-  0x0004, 0x000E, 0x000E, 0x0002,
+  0x0004, 0x000E, 0x000A, 0x0002,
   EC4CUEOK,       -1,       -1, G_BUTTON  ,   /* Object 127 EC4CUECANCEL */
   SELECTABLE|EXIT, NORMAL, (LONG)"~Abbruch",
-  0x0040, 0x000E, 0x0009, 0x0002,
+  0x003F, 0x000E, 0x0006, 0x0002,
   EC4CUESTORE,       -1,       -1, G_BUTTON  ,   /* Object 128 EC4CUEOK */
   SELECTABLE|DEFAULT|EXIT, NORMAL, (LONG)"~OK",
-  0x004A, 0x000E, 0x0009, 0x0002,
+  0x0046, 0x000E, 0x0006, 0x0002,
   EC4CUERECALL,       -1,       -1, G_BUTTON  ,   /* Object 129 EC4CUESTORE */
   SELECTABLE, NORMAL, (LONG)"~Store",
-  0x0004, 0x0010, 0x0007, 0x0002,
+  0x0012, 0x000E, 0x0006, 0x0002,
   EC4CUELAST,       -1,       -1, G_BUTTON  ,   /* Object 130 EC4CUERECALL */
   SELECTABLE, NORMAL, (LONG)"~Recall",
-  0x000B, 0x0010, 0x0007, 0x0002,
+  0x0019, 0x000E, 0x0007, 0x0002,
          0,       -1,       -1, G_BUTTON  ,   /* Object 131 EC4CUELAST */
   SELECTABLE|LASTOB, NORMAL, (LONG)"~Last",
-  0x0020, 0x000E, 0x0009, 0x0002,
+  0x0028, 0x000E, 0x0006, 0x0002,
   
   /******** Tree 6 EC4_SETUP ****************************************************/
         -1,        1,       13, G_BOX     ,   /* Object 0 EC4SETUPROOT */

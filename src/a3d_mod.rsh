@@ -1504,12 +1504,12 @@ static OBJECT rs_object[] =
          0,        8,       30, G_IBOX    ,   /* Object 7  */
   NONE, NORMAL, (LONG)0x00000000L,
   0x0000, 0x0301, 0x0050, 0x0017,
-        10, MA3DINFOANZEIG, MA3DINFOANZEIG, G_BOX     ,   /* Object 8  */
+        10, MA3DSETUPS, MA3DINFOANZEIG, G_BOX     ,   /* Object 8  */
   NONE, NORMAL, (LONG)0x00FF1100L,
-  0x0002, 0x0000, 0x0016, 0x0001,
+  0x0002, 0x0000, 0x0016, 0x0002,
          8,       -1,       -1, G_STRING  ,   /* Object 9 MA3DINFOANZEIG */
   NONE, NORMAL, (LONG)"  Info anzeigen... ^I ",
-  0x0000, 0x0000, 0x0016, 0x0001,
+  0x0000, 0x0001, 0x0016, 0x0001,
         15, MA3DMONO, MA3DOKTO, G_BOX     ,   /* Object 10  */
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0008, 0x0000, 0x000D, 0x0004,
@@ -1570,24 +1570,24 @@ static OBJECT rs_object[] =
   MA3DDRAUFSICHT,       -1,       -1, G_STRING  ,   /* Object 29 MA3DKREISFORM */
   NONE, NORMAL, (LONG)"  8 Ch Kreisform            ",
   0x0000, 0x000D, 0x001C, 0x0001,
-         7, MA3DSETUPS, MA3DSIGNALNUMMERN, G_BOX     ,   /* Object 30  */
+         7, MA3DINNENRAUM, MA3DSIGNALNUMMERN, G_BOX     ,   /* Object 30  */
   NONE, NORMAL, (LONG)0x00FF1000L,
-  0x0019, 0x0000, 0x0011, 0x0004,
-  MA3DINNENRAUM,       -1,       -1, G_STRING  ,   /* Object 31 MA3DSETUPS */
+  0x0019, 0x0000, 0x0011, 0x0003,
+  MA3DINFOANZEIG,       -1,       -1, G_STRING  ,   /* Object 31 MA3DSETUPS */
   NONE, NORMAL, (LONG)"  Setups     \007S ",
-  0x0000, 0x0000, 0x0011, 0x0001,
+  0x0000, 0x0000, 0x0016, 0x0001,
   MA3DPERSPEKTIVE,       -1,       -1, G_STRING  ,   /* Object 32 MA3DINNENRAUM */
   NONE, NORMAL, (LONG)"  nur Innenraum ",
-  0x0000, 0x0001, 0x0011, 0x0001,
+  0x0000, 0x0000, 0x0011, 0x0001,
   MA3DSIGNALNUMMERN,    -1,       -1, G_STRING  ,   /* Object 33 MA3DPERSPEKTIVE */
   NONE, NORMAL, (LONG)"  Perspektive   ",
-  0x0000, 0x0002, 0x0011, 0x0001,
+  0x0000, 0x0001, 0x0011, 0x0001,
         15,       -1,       -1, G_STRING  ,   /* Object 34 MA3DDRAUFSICHT */
   NONE, NORMAL, (LONG)"  Draufsicht X/Z            ",
   0x0000, 0x000E, 0x001C, 0x0001,
         30,       -1,       -1, G_STRING  ,   /* Object 35 MA3DSIGNALNUMMERN */
   LASTOB, NORMAL, (LONG)"  Signalnummern  ",
-  0x0000, 0x0003, 0x0011, 0x0001,
+  0x0000, 0x0002, 0x0011, 0x0001,
   
   /******** Tree 1 A3D_HELP ****************************************************/
         -1,        1,       13, G_BOX     |0x4000,   /* Object 0  */

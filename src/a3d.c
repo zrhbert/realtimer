@@ -538,6 +538,7 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 	{
 		case MA3DINFO: switch (item)
 		{
+			case MA3DSETUPS: dsetup(window); break;
 			case MA3DINFOANZEIG: info_mod(window, NIL);
 										break;
 		} /* switch */
@@ -571,9 +572,6 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 		break;
 		case MA3DOPTIONS: switch (item)
 		{
-			case MA3DSETUPS	:
-				dsetup(window);
-				break;
 			case MA3DINNENRAUM		:
 				akt->innenraum = !akt->innenraum;
 				window->milli = 1;

@@ -112,7 +112,7 @@ V 1.00, 17.04.93
 #endif
 /****** DEFINES **************************************************************/
 
-#define KIND   (NAME|CLOSER|MOVER|SIZER|UPARROW|DNARROW|VSLIDE|LFARROW|RTARROW|HSLIDE)
+#define KIND   (NAME|CLOSER|FULLER|MOVER|SIZER|UPARROW|DNARROW|VSLIDE|LFARROW|RTARROW|HSLIDE)
 #define FLAGS  (WI_RESIDENT|WI_NOSCROLL)
 #define XFAC   1
 #define YFAC   1
@@ -130,6 +130,7 @@ V 1.00, 17.04.93
 #define PUF_CUBE_SIZE 48
 #define PUF_DEFAULT_ZOOM 4
 #define PUF_DEFAULT_HEIGHT 18
+#define PUF_MIN_HEIGHT 10
 #define PUF_MAX_HEIGHT 64
 #define MILLI  0								/* Millisekunden für Zeitablauf */
 #define MAX_DTASKS_PER_TIMER 32				/* Delayed-Tasks pro Timer-Aufruf */
@@ -139,6 +140,11 @@ enum REIHENFOLGE {RSIGNALE, RKOOR};		/* Anzeige-Reihenfolge */
 
 enum DTaskTypes {PUFDTaskReset, PUFDTaskPrecalc, PUFDTaskBufferFull};	/* Delayed Task Typen */
 LOCAL BOOLEAN puf_small_font;
+
+PRIVATE WORD puf_min_height (VOID)
+{
+	return puf_small_font ? PUF_MIN_HEIGHT : max (PUF_MIN_HEIGHT, gl_hchar + 4);
+}
 
 /* Umwandlung von interner Koordinatendarstellung auf Midi-Format */
 #define INTERN_TO_MIDI(koor) 64 + koor
@@ -379,9 +385,9 @@ MSH_RCVALARM_CALLBACK (receive_evts_puf, refNum)
 				window->milli = 1;
 				break;
 			case typeRTMRecordOnOff:
-				if (status->record != (BOOLEAN)get_record_on((MidiSTPtr)event))
+				if (status->record != (status->sync && get_record_on((MidiSTPtr)event)))
 					status->timeline_record_valid = FALSE;
-				status->record 		= (BOOLEAN) get_record_on((MidiSTPtr)event);
+				status->record 		= status->sync && get_record_on((MidiSTPtr)event);
 				status->new	  = TRUE;
 				window->milli = 1;
 				break;
@@ -804,12 +810,24 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 					}
 					break;
 				case VAR_RECORD:
-					if (status->record != (BOOLEAN)value)
+					if (status->record != (status->sync && value))
 						status->timeline_record_valid = FALSE;
-					status->record		= (BOOLEAN)value;
+					status->record		= status->sync && value;
 					break;
 				case VAR_PUF_PLAY:
+					if (status->sync && !value)
+					{
+						status->play_generation++;
+						if (status->play)
+						{
+							status->play = FALSE;
+							send_stop (module);
+						}
+					}
 					status->sync		= (BOOLEAN)value;
+					if (status->record != (status->sync && var_get_value (var_module, VAR_RECORD)))
+						status->timeline_record_valid = FALSE;
+					status->record = status->sync && var_get_value (var_module, VAR_RECORD);
 					break;
 				case VAR_PUF_PAUSE:
 					status->pause		= (BOOLEAN)value;
@@ -1074,7 +1092,7 @@ PRIVATE VOID    get_dbox	(RTMCLASSP module)
 		ed->breite = ed->breite < 1 ? 1 : (ed->breite > 16 ? 16 : ed->breite);
 	get_ptext (puf_setup, PUFHOEHE, s);
 	if (sscanf (s, "%hd", &ed->hoehe) == 1)
-		ed->hoehe = ed->hoehe < PUF_LANE_HEIGHT ? PUF_LANE_HEIGHT :
+		ed->hoehe = ed->hoehe < puf_min_height () ? puf_min_height () :
 		             (ed->hoehe > PUF_MAX_HEIGHT ? PUF_MAX_HEIGHT : ed->hoehe);
 
 	if (get_checkbox (puf_setup, PUFREIHENFSIG + 0)) ed->reihenfolge = RSIGNALE;
@@ -1137,7 +1155,7 @@ PRIVATE VOID    set_dbox	(RTMCLASSP module)
 	
 	sprintf (s, "%d", ed->breite < 1 ? 1 : (ed->breite > 16 ? 16 : ed->breite));
 	set_ptext (puf_setup, PUFBREITE, s);
-	sprintf (s, "%d", ed->hoehe < PUF_LANE_HEIGHT ? PUF_LANE_HEIGHT :
+	sprintf (s, "%d", ed->hoehe < puf_min_height () ? puf_min_height () :
 	         (ed->hoehe > PUF_MAX_HEIGHT ? PUF_MAX_HEIGHT : ed->hoehe));
 	set_ptext (puf_setup, PUFHOEHE, s);
 
@@ -1401,6 +1419,7 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 		case MPUFINFO:
 			switch (item)
 			{
+				case MPUFSETUPS: dsetup(window); break;
 				case MPUFINFOANZEIG:
 					info_mod(window, NIL);
 					break;
@@ -1417,27 +1436,11 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 					break;
 			} /* switch */
 			break;
-		case MPUFANZEIGEN:
-			switch (item)
-			{
-				case MPUFSETUPS:
-					dsetup(window);
-					break;
-			} /* switch */
-			break;
 		case MPUFCOMM:
 			switch (item)
 			{
 				case MPUFCOMMBIG:
 					send_part_big (refnum, locator[0]);
-					break;
-			} /* switch */
-			break;
-		case MPUFOPTIONS:
-			switch (item)
-			{
-				case MPUFSETUPS:
-					dsetup(window);
 					break;
 			} /* switch */
 			break;
@@ -1469,7 +1472,7 @@ PRIVATE LONG timeline_value_index (STAT_P status)
 	return timeline_index (status->posit, status->max_events);
 }
 
-PRIVATE WORD timeline_level (WORD value, WORD lane)
+PRIVATE WORD timeline_level_rows (WORD value, WORD lane, WORD rows)
 {
 	LONG range, offset;
 	if (lane == 3)
@@ -1485,7 +1488,12 @@ PRIVATE WORD timeline_level (WORD value, WORD lane)
 	value += offset;
 	if (value < 0) value = 0;
 	if (value > range) value = range;
-	return (value * (PUF_PLOT_ROWS - 1) + range / 2) / range;
+	return (value * (rows - 1) + range / 2) / range;
+}
+
+PRIVATE WORD timeline_level (WORD value, WORD lane)
+{
+	return timeline_level_rows (value, lane, PUF_PLOT_ROWS);
 }
 
 PRIVATE LONG timeline_page (LONG cursor, LONG left, LONG width, LONG max_left)
@@ -1504,6 +1512,16 @@ PRIVATE WORD timeline_lane_height (STAT_P status)
 PRIVATE WORD timeline_track_height (STAT_P status)
 {
 	return 4 * timeline_lane_height (status) + 8;
+}
+
+PRIVATE WORD timeline_plot_rows (STAT_P status)
+{
+	return min (PUF_PLOT_ROWS, timeline_lane_height (status) - 2);
+}
+
+PRIVATE WORD timeline_cube_size (STAT_P status)
+{
+	return min (PUF_CUBE_SIZE, timeline_track_height (status) - 8);
 }
 
 PRIVATE BOOLEAN timeline_signal_visible (STAT_P status, WORD signal)
@@ -1549,7 +1567,7 @@ PRIVATE VOID timeline_apply_setup (RTMCLASSP module)
 	if (setup->anz_z) lanes |= 4;
 	if (setup->anz_vol) lanes |= 8;
 	width = setup->breite < 1 ? 1 : (setup->breite > 16 ? 16 : setup->breite);
-	height = setup->hoehe < PUF_LANE_HEIGHT ? PUF_LANE_HEIGHT :
+	height = setup->hoehe < puf_min_height () ? puf_min_height () :
 	         (setup->hoehe > PUF_MAX_HEIGHT ? PUF_MAX_HEIGHT : setup->hoehe);
 	changed = status->timeline_configured &&
 	          (signals != status->timeline_signals || lanes != status->timeline_lanes ||
@@ -1585,6 +1603,18 @@ PRIVATE VOID timeline_extent (WINDOWP window, STAT_P status)
 	max_left = window->doc.h - window->scroll.h;
 	if (max_left < 0) max_left = 0;
 	if (window->doc.y > max_left) window->doc.y = max_left;
+}
+
+PRIVATE VOID wi_snap_mod (WINDOWP window, RECT *new, WORD mode)
+{
+	STAT_P status = Status(window);
+	wi_snap_obj (window, new, mode);
+	if (mode & SIZED)
+	{
+		status->new = TRUE;
+		status->timeline_last_valid = FALSE;
+		window->milli = 1;
+	}
 }
 
 PRIVATE VOID timeline_line (WORD x1, WORD y1, WORD x2, WORD y2)
@@ -1826,17 +1856,19 @@ PRIVATE BOOLEAN timeline_init_cube (WINDOWP window)
 }
 
 PRIVATE VOID timeline_cube (DISPOBJP cube, WORD size, WORD x, WORD y,
-                            KOOR_SINGLE *koor, KOOR_SINGLE *old, BOOLEAN incremental)
+                            KOOR_SINGLE *koor, KOOR_SINGLE *old, BOOLEAN incremental, WORD row, WORD cube_size)
 {
-	RECT saved = clip, visible = {x, y, PUF_CUBE_SIZE, PUF_CUBE_SIZE}, work;
+	RECT saved = clip, visible = {x, y, cube_size, cube_size}, work;
 	SPACESTATP space;
 	if (!rc_intersect (&saved, &visible)) return;
 	set_clip (TRUE, &visible);
-	work.x = x + (PUF_CUBE_SIZE - size) / 2;
-	work.y = y + (PUF_CUBE_SIZE - size) / 2;
+	size = max (1, size * cube_size / PUF_CUBE_SIZE);
+	work.x = x + (cube_size - size) / 2;
+	work.y = y + (cube_size - size) / 2;
 	work.w = work.h = size;
 	cube->set_work (cube, &work);
 	space = &cube->status->space;
+	space->color_signal = row + 1;
 	space->position[0].x = (LONG)koor->koor.x * MAXDOKOOR / MAXKOOR;
 	space->position[0].y = (LONG)koor->koor.y * MAXDOKOOR / MAXKOOR;
 	space->position[0].z = (LONG)koor->koor.z * MAXDOKOOR / MAXKOOR;
@@ -1905,6 +1937,7 @@ GLOBAL VOID wi_draw_mod (WINDOWP window)
 	WORD left = window->scroll.x + PUF_FIXED_WIDTH;
 	WORD right = window->scroll.x + window->scroll.w;
 	WORD track_height = timeline_track_height (status), lane_height = timeline_lane_height (status);
+	WORD plot_rows = timeline_plot_rows (status), cube_size = timeline_cube_size (status);
 	STRING text;
 	KOOR_SINGLE *koor;
 
@@ -1985,13 +2018,15 @@ GLOBAL VOID wi_draw_mod (WINDOWP window)
 			       &status->timeline_render_values.koor[row] :
 			       &status->koors_p[value_index].koor[row];
 			sprintf (text, "%d", row);
+			vst_color (vdi_handle, row ? signal_color (row - 1) : BLACK);
 			v_gtext (vdi_handle, window->scroll.x + 2, y + 2, text);
+			vst_color (vdi_handle, BLACK);
 			timeline_cube (status->timeline_cube, status->timeline_cube_work,
 			               window->scroll.x + 2 * gl_wchar,
-			               y + (track_height - PUF_CUBE_SIZE) / 2, koor,
+			               y + (track_height - cube_size) / 2, koor,
 			               &status->timeline_last_values.koor[row],
 			               status->timeline_cube_update && status->timeline_render_locked &&
-			               status->timeline_last_valid);
+			               status->timeline_last_valid, row, cube_size);
 			for (lane = 0; lane < 4; lane++)
 			{
 				DISPOBJP object;
@@ -2041,7 +2076,7 @@ GLOBAL VOID wi_draw_mod (WINDOWP window)
 				{
 					value = timeline_value (&status->koors_p[index].koor[row], lane);
 					py = y + 4 + lane * lane_height +
-					     PUF_PLOT_ROWS - 1 - timeline_level (value, lane);
+					     plot_rows - 1 - timeline_level_rows (value, lane, plot_rows);
 					x = (LONG)left + index * status->timeline_zoom - window->doc.x;
 					xy[count * 2] = (WORD)x;
 					xy[count * 2 + 1] = py;
@@ -2298,8 +2333,8 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 			    old->koor.z != new->koor.z)
 			{
 				area.x = window->scroll.x + 2 * gl_wchar;
-				area.y = (WORD)(top + (timeline_track_height (status) - PUF_CUBE_SIZE) / 2);
-				area.w = area.h = PUF_CUBE_SIZE;
+				area.y = (WORD)(top + (timeline_track_height (status) - timeline_cube_size (status)) / 2);
+				area.w = area.h = timeline_cube_size (status);
 				if (rc_intersect (&body, &area))
 				{
 					status->timeline_cube_update = TRUE;
@@ -2474,6 +2509,7 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 		window->menu      = menu;
 		window->hndl_menu = handle_menu_mod;
 		window->draw		= wi_draw_mod;
+		window->snap        = wi_snap_mod;
 		window->click		= wi_click_timeline;
 		window->key       = wi_key_timeline;
 		window->timer     = wi_timer_mod;

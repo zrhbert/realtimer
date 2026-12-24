@@ -87,6 +87,10 @@ V 0.09
 
 #define MAXSETUPS 1L						/* Anzahl der KOO-Setups */
 #define NUMLINES 10						/* Anzahl Zeilen in der Anzeige */
+#define KOO_COLS 55
+#define KOO_ROWS 21
+#define KOO_LABEL_WIDTH 2
+#define KOO_VALUE_WIDTH 5
 
 /****** TYPES ****************************************************************/
 typedef struct setup *SET_P;
@@ -159,6 +163,7 @@ PRIVATE BOOLEAN init_rsc	_((VOID));
 PRIVATE BOOLEAN term_rsc	_((VOID));
 
 PRIVATE VOID create_displayobs (WINDOWP window);
+PRIVATE BOOLEAN koo_small_font (WINDOWP window);
 /*****************************************************************************/
 PRIVATE VOID    get_dbox	(RTMCLASSP module)
 {
@@ -322,7 +327,6 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	
 	/* Sicherheitshalber */
 	status->new = new;
-
 	window->milli = 1;
 } /* wi_click_mod */
 
@@ -357,6 +361,11 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 	BOOLEAN	new = status->new || (window->flags & WI_JUNK);
 		
 	status->new = new;
+	if (window->special != (koo_small_font (window) ? 2 : 1))
+	{
+		create_displayobs (window);
+		status->new = TRUE;
+	}
 
 	/* Liste der Display-Objekte durchgehen und neue Koor eintragen */
 
@@ -364,7 +373,7 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 	element = list_next(header);
 	while (element != header) {
 		dispobj = (DISPOBJP) element->key;
-		if (new) dispobj->new	= TRUE;
+		if (status->new) dispobj->new	= TRUE;
 		element = element->next;
 	} /* while */
 		
@@ -477,55 +486,85 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 	return (window);                      /* Fenster zurückgeben */
 } /* crt_mod */
 
+PRIVATE BOOLEAN koo_small_font (WINDOWP window)
+{
+	WORD w, h;
+	TextCellSizeMode (FALSE, &w, &h);
+	return window->scroll.h < KOO_ROWS * h;
+}
+
 PRIVATE VOID create_displayobs (WINDOWP window)
 {	
-	WORD		signal, h, w, x0, y0, line = 0;
+	WORD		signal, h, w, x0, y0, line = 0, mode, label_width, value_width;
 	LONGSTR	s;
 	RECT		a;
+	BOOLEAN small = koo_small_font (window);
+	LIST_P header = window->dispobjs, element;
+	DISPOBJP object;
+	if (header)
+	{
+		element = list_next (header);
+		while (element != header)
+		{
+			object = (DISPOBJP)element->key;
+			element = list_next (element);
+			object->delete (object);
+		}
+		list_empty (header);
+	}
+	window->special = small ? 2 : 1;
+	mode = small ? TextSmall : TextLarge;
 	
 	/* Row pitch and column width must match the font the text display
 		objects really draw with, so measure it instead of guessing */
-	TextCellSize (&w, &h);
+	TextCellSizeMode (small, &w, &h);
+	label_width = KOO_LABEL_WIDTH * w;
+	value_width = KOO_VALUE_WIDTH * w;
 		
 	/* 	        0123401234012340123401234012340123401234012340123401234 */
-	strcpy (s, "Sig   X    Y    Z   Zoom VOL  Spd  Pos  CMI");
+	strcpy (s, "Sig   X    Y    Z  Zoom  VOL  Spd  Pos CMI ");
 	a.x = 0 * w;
 	a.y = line++ * h;
 	a.w = w * (WORD)strlen(s);
 	a.h = h;
-	CrtTextDOInsert (window, TextNormal, 0, &a, 0, s);
+	CrtTextDOInsert (window, TextNormal, mode, &a, 0, s);
 
 	for(signal=0; signal < MAXSIGNALS; signal++)
 	{
-		sprintf (s, " %d", signal);
 		a.y = line++ * h;
 		a.x = 0 * w;
-		a.w = w * (WORD)strlen(s);
+		a.w = label_width;
 		a.h = h;
 		{
 			DISPOBJP label = CreateSignalTextDispobj (window, signal, &a);
-			if (label) list_insert (window->dispobjs, list_new_el (label));
+			if (label)
+			{
+				label->status->text.mode |= mode;
+				label->work.x += w;
+				label->work.w = w;
+				list_insert (window->dispobjs, list_new_el (label));
+			}
 		}
 		strcpy (s, " %4ld");
 		a.x = a.x + a.w;
-		a.w = w * 5;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_PUF_KOORX0 + signal, s);
+		a.w = value_width;
+		CrtTextDOInsert (window, 0, mode, &a, VAR_PUF_KOORX0 + signal, s);
 		a.x = a.x + a.w;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_PUF_KOORY0 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_PUF_KOORY0 + signal, s);
 		a.x = a.x + a.w;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_PUF_KOORZ0 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_PUF_KOORZ0 + signal, s);
 		a.x = a.x + a.w;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_LFA_ZOOM0 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_LFA_ZOOM0 + signal, s);
 		a.x = a.x + a.w;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_PUF_VOL0 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_PUF_VOL0 + signal, s);
 		a.x = a.x + a.w;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_MTR_ACC0 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_MTR_ACC0 + signal, s);
 		a.x = a.x + a.w;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_MTR0 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_MTR0 + signal, s);
 		if (signal > 0)
 		{
 			a.x = a.x + a.w;
-			CrtTextDOInsert (window, TextCMI, 0, &a, VAR_CMI_SIGNAL1 + signal -1, s);
+			CrtTextDOInsert (window, TextCMI, mode, &a, VAR_CMI_SIGNAL1 + signal -1, s);
 		} /* if */
 	} /* for signal */
 
@@ -534,33 +573,33 @@ PRIVATE VOID create_displayobs (WINDOWP window)
 	a.y = line++ * h;
 	a.w = w * (WORD)strlen(s);
 	a.h = h;
-	CrtTextDOInsert (window, 0, 0, &a, 0, s);
+	CrtTextDOInsert (window, 0, mode, &a, 0, s);
 	sprintf (s, "PanBr ");
 	a.y = line++ * h;
 	a.x = 0 * w;
 	a.w = w * (WORD)strlen(s);
-	CrtTextDOInsert (window, 0, 0, &a, 0, s);
+	CrtTextDOInsert (window, 0, mode, &a, 0, s);
 	strcpy (s, " %4ld");
 	for(signal=0; signal < 4; signal++)
 	{
 		a.x += a.w;
 		a.w = w * 5;
 		a.h = h;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_LFA_PANBREITE1 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_LFA_PANBREITE1 + signal, s);
 	} /* for signal */
 
 	sprintf (s, "PanPos");
 	a.y = line++ * h;
 	a.x = 0 * w;
 	a.w = w * (WORD)strlen(s);
-	CrtTextDOInsert (window, 0, 0, &a, 0, s);
+	CrtTextDOInsert (window, 0, mode, &a, 0, s);
 	strcpy (s, " %4ld");
 	for(signal=0; signal < 4; signal++)
 	{
 		a.x += a.w;
 		a.w = w * 5;
 		a.h = h;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_LFA_PANPOS1 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_LFA_PANPOS1 + signal, s);
 	} /* for signal */
 
 	strcpy (s, "        1-2-3-4  5-6-7-8");
@@ -568,48 +607,55 @@ PRIVATE VOID create_displayobs (WINDOWP window)
 	a.y = line++ * h;
 	a.w = w * (WORD)strlen(s);
 	a.h = h;
-	CrtTextDOInsert (window, 0, 0, &a, 0, s);
+	CrtTextDOInsert (window, 0, mode, &a, 0, s);
 	sprintf (s, "QuadBr ");
 	a.y = line++ * h;
 	a.x = 0 * w;
 	a.w = w * (WORD)strlen(s);
-	CrtTextDOInsert (window, 0, 0, &a, 0, s);
+	CrtTextDOInsert (window, 0, mode, &a, 0, s);
 	strcpy (s, " %4ld");
 	for(signal=0; signal < 2; signal++)
 	{
-		a.x += a.w;
-		a.w = w * 5;
+		a.x = (9 + signal * 9) * w;
+		a.w = value_width;
 		a.h = h;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_LFA_QUADBREITE1 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_LFA_QUADBREITE1 + signal, s);
 	} /* for signal */
 
 	sprintf (s, "QuadPos");
 	a.y = line++ * h;
 	a.x = 0 * w;
 	a.w = w * (WORD)strlen(s);
-	CrtTextDOInsert (window, 0, 0, &a, 0, s);
+	CrtTextDOInsert (window, 0, mode, &a, 0, s);
 	strcpy (s, " %4ld");
 	for(signal=0; signal < 2; signal++)
 	{
-		a.x += a.w;
-		a.w = w * 5;
+		a.x = (9 + signal * 9) * w;
+		a.w = value_width;
 		a.h = h;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_LFA_QUADPOS1 + signal, s);
+		CrtTextDOInsert (window, 0, mode, &a, VAR_LFA_QUADPOS1 + signal, s);
 	} /* for signal */
 
-	sprintf (s, "SysVAR");
+	strcpy (s, "Sysvar  0    1    2    3    4    5    6    7    8    9");
 	a.y = line++ * h;
-	a.x = 0 * w;
+	a.x = 0;
 	a.w = w * (WORD)strlen(s);
-	CrtTextDOInsert (window, 0, 0, &a, 0, s);
-	strcpy (s, " %4ld");
-	for(signal=0; signal < MAXSETVARS; signal++)
+	a.h = h;
+	CrtTextDOInsert (window, 0, mode, &a, 0, s);
+	for (signal = 0; signal < 4; signal++)
 	{
-		a.x += a.w;
-		a.w = w * 5;
-		a.h = h;
-		CrtTextDOInsert (window, 0, 0, &a, VAR_VAR0 + signal, s);
-	} /* for signal */
+		WORD column;
+		sprintf (s, "%5d ", signal * 10);
+		a.x = 0; a.y = (line + signal) * h; a.w = 6 * w;
+		CrtTextDOInsert (window, 0, mode, &a, 0, s);
+		for (column = 0; column < 10; column++)
+		{
+			a.x = (6 + 5 * column) * w;
+			a.w = 5 * w;
+			strcpy (s, "%4ld ");
+			CrtTextDOInsert (window, 0, mode | TextBounded, &a, VAR_VAR0 + signal * 10 + column, s);
+		}
+	}
 } /* create_displayobs */
 
 /*****************************************************************************/

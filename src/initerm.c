@@ -259,6 +259,7 @@ GLOBAL BOOLEAN init_initerm (INT argc, BYTE *argv[])
   BYTE    sep [2];
 	REG RTMCLASSP module;
 	BOOLEAN windows_ok = TRUE;
+	LONGSTR window_message;
   
   ok    = TRUE;
   
@@ -374,7 +375,10 @@ GLOBAL BOOLEAN init_initerm (INT argc, BYTE *argv[])
     arrow_mouse ();                           /* Wieder Pfeil zeigen */
       wind_update (END_UPDATE);                 /* Benuzter darf wieder agieren */
       if (!windows_ok)
-        open_alert ("[1][Nicht alle gespeicherten Fenster|konnten ge\224ffnet werden (GEM-Limit: 8).][OK][1|1|0|0][]");
+      {
+        sprintf (window_message, "[1][Nicht alle gespeicherten Fenster|konnten ge\224ffnet werden (GEM-Limit: %d).][OK][1|1|0|0][]", gem_window_limit ());
+        open_alert (window_message);
+      }
     } /* if, if */
 
 #if false

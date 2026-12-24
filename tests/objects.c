@@ -737,7 +737,7 @@ int test_saved_window_limit (FILE *out)
 	opened_modules = opened_gmi = 0;
 	rtmmodules = pointers;
 	max_rtmmodules = 9;
-	if (open_module_windows () || opened_modules != 8 || opened_gmi)
+	if (!open_module_windows () || opened_modules != 8 || opened_gmi)
 	{
 		fputs ("FAIL saved windows defer GEN-Mini when GEM has only eight slots\n", out);
 		failures++;

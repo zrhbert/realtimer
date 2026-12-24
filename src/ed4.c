@@ -102,6 +102,7 @@ typedef struct status
     LONG	leftloc;					/* Linker Locator */
     LONG	rightloc;				/* Rechter Locator */
     LONG	posit;					/* SMPTE Zeit	*/
+    ULONG play_generation;
     BOOLEAN	new;					/* Anzeige neu aufbauen */
     BOOLEAN	midi_new;			/* Koordinaten neu ausgeben */
     BOOLEAN	zeitl;				/* Zeitlupe */
@@ -636,8 +637,9 @@ PUBLIC VOID CDECL receive_evts_ed4 (SHORT refNum)
                 if (status->sync)
                 {
                     status->posit 		= get_posit((MidiSTPtr)event);
+                    status->play_generation++;
                     status->play = TRUE;
-                    myTask = MidiTask(play_task_ed4, MidiGetTime() + QUANT, refNum, 0, 0, 0);
+                    myTask = MidiTask(play_task_ed4, MidiGetTime() + QUANT, refNum, (LONG)status->play_generation, 0, 0);
                     window->milli = 1;
                     status->new	  = TRUE;
                     status->midi_new  = TRUE;
@@ -646,6 +648,7 @@ PUBLIC VOID CDECL receive_evts_ed4 (SHORT refNum)
             case typeRTMStop:
                 if (status->sync)
                 {
+                    status->play_generation++;
                     module->reset(module);
                     status->posit 		= get_posit((MidiSTPtr)event);
                     if (status->play)
@@ -671,7 +674,7 @@ PUBLIC VOID CDECL receive_evts_ed4 (SHORT refNum)
                 window->milli = 1;
                 break;
             case typeRTMRecordOnOff:
-                status->record 		= (BOOLEAN) get_record_on((MidiSTPtr)event);
+                status->record 		= status->sync && get_record_on((MidiSTPtr)event);
                 status->new	  = TRUE;
                 status->midi_new  = TRUE;
                 window->milli = 1;
@@ -725,6 +728,7 @@ PUBLIC VOID CDECL play_task_ed4 (LONG date, SHORT refNum, LONG a1, LONG a2, LONG
     
     if (refNum > 0 && status->play)
     {
+        if ((ULONG)a1 != status->play_generation) return;
         window->milli = 1; /* So bald wie m”glich updaten */
         
         /* Wenn weiterhin aufgenommen/gespielt werden soll, 
@@ -733,7 +737,7 @@ PUBLIC VOID CDECL play_task_ed4 (LONG date, SHORT refNum, LONG a1, LONG a2, LONG
         {
             /* Vor dem n„chsten apply die Daten berechnen */
             status->precalc_pending = TRUE;
-            myTask = MidiTask(play_task_ed4, MidiGetTime() + QUANT, refNum, 0, 0, 0);
+            myTask = MidiTask(play_task_ed4, MidiGetTime() + QUANT, refNum, (LONG)status->play_generation, 0, 0);
         } /* if play */
         
         /* Zeit weiterz„hlen */
@@ -1319,8 +1323,9 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
             if (status->sync)
             {
                 status->posit 			= posit;
+                status->play_generation++;
                 status->play = TRUE;
-                myTask = MidiTask(play_task_ed4, MidiGetTime(), refNum, 0, 0, 0);
+                myTask = MidiTask(play_task_ed4, MidiGetTime(), refNum, (LONG)status->play_generation, 0, 0);
                 window->milli = 1;
                 status->new	  = TRUE;
                 status->midi_new  = TRUE;
@@ -1329,6 +1334,7 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
         case RTM_STOP:
             if (status->sync)
             {
+                status->play_generation++;
                 status->posit 			= posit;
                 module->reset(module);
                 status->play = FALSE;
@@ -1346,10 +1352,20 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
                     /* module->set_setnr(module, value); */
                     break;
                 case VAR_RECORD:
-                    status->record		= (BOOLEAN)value;
+                    status->record		= status->sync && value;
                     break;
-                case VAR_PUF_PLAY:
-                    status->sync		= (BOOLEAN)value;
+                case VAR_ED4_PLAY:
+                    if (status->sync && !value)
+                    {
+                        status->play_generation++;
+                        if (status->play)
+                        {
+                            status->play = FALSE;
+                            send_stop (module);
+                        }
+                    }
+                    status->sync = (BOOLEAN)value;
+                    status->record = status->sync && var_get_value (var_module, VAR_RECORD);
                     break;
                 case VAR_PUF_PAUSE:
                     status->pause		= (BOOLEAN)value;
@@ -2016,6 +2032,49 @@ GLOBAL VOID ed4_open_cue (SO_P event)
     property_open_at (ed4_module->window, selected);
 }
 
+GLOBAL VOID ed4_event_action (RTMCLASSP module, WORD action, SO_P event)
+{
+    STAT_P status = module ? module->status : NULL;
+    SO_P selected, next;
+    if (!status || !status->cue_list) return;
+    if (action == ED4_EVENT_NEW)
+        CreateStandardEvent (module);
+    else if (action == ED4_EVENT_EDIT)
+    {
+        if (event)
+        {
+            selected = event->sequence ? FindSOBySequence (event->sequence, status->cue_list) : FindSOByTime (event->cue_time, status->cue_list);
+            if (selected != status->cue_list) property_open_at (module->window, selected);
+        }
+        else property_open (module->window);
+    }
+    else if (action == ED4_EVENT_DELETE)
+    {
+        selected = event ? (event->sequence ? FindSOBySequence (event->sequence, status->cue_list) :
+                            FindSOByTime (event->cue_time, status->cue_list)) :
+                            FindSOByTime (status->posit, status->cue_list);
+        if (selected != status->cue_list)
+        {
+            next = NextSO (selected);
+            if (next == status->cue_list) next = PrevSO (selected);
+            if (property_event == selected && property_window && property_window->opened)
+            {
+                if (next != status->cue_list) property_select (next);
+                else close_window (property_window);
+            }
+            DestroySO (selected);
+        }
+    }
+    else if (action == ED4_EVENT_DELETE_ALL)
+    {
+        if (property_window && property_window->opened) close_window (property_window);
+        while (status->cue_list->next != status->cue_list) DestroySO (status->cue_list->next);
+    }
+    status->new = TRUE;
+    status->midi_new = TRUE;
+    if (module->window) module->window->milli = 1;
+}
+
 /*****************************************************************************/
 /* Menbehandlung                                                            */
 /*****************************************************************************/
@@ -2050,7 +2109,6 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 {
     SET_P		akt = Akt(window);
     STAT_P	status = Status(window);
-    SO_P		event;
     WORD		signal;
     
     if (window != NULL)
@@ -2061,6 +2119,7 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
         case MED4INFO:
             switch (item)
             {
+                case MED4SETUPS: dsetup(window); break;
                 case MED4INFOANZEIG: info_mod(window, NIL);
                     break;
             } /* switch */
@@ -2069,24 +2128,11 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
         case MED4EVENTS:
             switch (item)
             {
-                case MED4NEW:		
-                    CreateStandardEvent (Module(window));
-                    break;
-                case MED4EDIT:
-                    property_open (window);
-                    break;
-                case MED4DEL:
-                    event = FindSOByTime (status->posit, status->cue_list);
-                    if (event != status->cue_list) DestroySO (event);
-                    break;
-                case MED4ALLDEL:
-                    while (status->cue_list->next != status->cue_list)
-                        DestroySO (status->cue_list->next);
-                    break;
+                case MED4NEW: ed4_event_action (Module(window), ED4_EVENT_NEW, NULL); break;
+                case MED4EDIT: ed4_event_action (Module(window), ED4_EVENT_EDIT, NULL); break;
+                case MED4DEL: ed4_event_action (Module(window), ED4_EVENT_DELETE, NULL); break;
+                case MED4ALLDEL: ed4_event_action (Module(window), ED4_EVENT_DELETE_ALL, NULL); break;
             } /* switch */
-            status->new = TRUE;
-            status->midi_new  = TRUE;
-            window->milli = 1;
             break;
             
         case MED4FORMS:
@@ -2109,9 +2155,6 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
         case MED4OPTIONS:
             switch (item)
             {
-                case MED4SETUPS	:
-                    dsetup(window);
-                    break;
                 case MED4INNENRAUM		:
                     akt->innenraum = !akt->innenraum;
                     window->milli = 1;
@@ -2240,6 +2283,8 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
                 /* H”he fr Texte berechnen */
                 a = dispobj->work;
                 a.y = window->scroll.h - gl_hbox;
+                a.w = window->scroll.w;
+                a.h = gl_hbox;
                 dispobj->set_work (dispobj, &a);
             } /* else */
             
@@ -2396,8 +2441,8 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 
 PRIVATE VOID create_displayobs (WINDOWP window)
 {	
-    WORD		signal, h = gl_hbox, w = gl_wbox, x0, y0;
-    LONGSTR	s;
+    WORD		h = gl_hbox;
+    DISPOBJP text;
     RECT		a;
     
     if (window->work.h > 400)
@@ -2408,38 +2453,23 @@ PRIVATE VOID create_displayobs (WINDOWP window)
     /* 3D-Raum */
     CrtED4SpaceDOInsert (window, WUERFEL, 0, &window->scroll);
     
-    a.x = 0 * w;
+    a.x = 0;
     a.y = window->scroll.h - h;
     a.h = h;
-    
-    strcpy (s, "Input: %ld ");
-    a.w = w * (WORD)strlen(s);
-    CrtTextDOInsert (window, 0, 0, &a, VAR_ED4_PRESEL_INPUT, s);
-    
-    a.x = a.x + a.w;
-    strcpy (s, "X: %ld ");
-    a.w = w * (WORD)strlen(s);
-    CrtTextDOInsert (window, 0, 0, &a, VAR_ED4_PRESEL_POSX, s);
-    
-    a.x = a.x + a.w;
-    strcpy (s, "Y: %ld ");
-    a.w = w * (WORD)strlen(s);
-    CrtTextDOInsert (window, 0, 0, &a, VAR_ED4_PRESEL_POSY, s);
-    
-    a.x = a.x + a.w;
-    strcpy (s, "Vol: %ld ");
-    a.w = w * (WORD)strlen(s);
-    CrtTextDOInsert (window, 0, 0, &a, VAR_ED4_PRESEL_VOL, s);
-    
-    a.x = a.x + a.w;
-    strcpy (s, "Usr-Spd: %ld ");
-    a.w = w * (WORD)strlen(s);
-    CrtTextDOInsert (window, 0, 0, &a, VAR_ED4_SPEED, s);
-    
-    a.x = a.x + a.w;
-    strcpy (s, "Obj-Spd: %ld ");
-    a.w = w * (WORD)strlen(s);
-    CrtTextDOInsert (window, 0, 0, &a, VAR_ED4_PRESEL_OBJSPD, s);
+    a.w = window->scroll.w;
+    text = CreateTextDispobj (window, TextNormal, TextClear, &a, VAR_ED4_PRESEL_INPUT, "Input: %ld");
+    if (!text) return;
+    text->set_text (text, 1, " X: %ld");
+    text->set_var (text, 1, VAR_ED4_PRESEL_POSX, FALSE);
+    text->set_text (text, 2, " Y: %ld");
+    text->set_var (text, 2, VAR_ED4_PRESEL_POSY, FALSE);
+    text->set_text (text, 3, " Vol: %ld");
+    text->set_var (text, 3, VAR_ED4_PRESEL_VOL, FALSE);
+    text->set_text (text, 4, " Usr-Spd: %ld");
+    text->set_var (text, 4, VAR_ED4_SPEED, FALSE);
+    text->set_text (text, 5, " Obj-Spd: %ld");
+    text->set_var (text, 5, VAR_ED4_PRESEL_OBJSPD, FALSE);
+    list_insert (window->dispobjs, list_new_el (text));
 } /* create_displayobs */
 
 /*****************************************************************************/
@@ -2773,7 +2803,7 @@ PRIVATE VOID init_messages (RTMCLASSP module)
     var_set_max(var_module, VAR_SET_ED4, MAXSETUPS);
     add_rcv(VAR_RECORD, module);	/* Message einklinken */
     
-    add_rcv(VAR_PUF_PLAY, module);	/* Message einklinken */
+    add_rcv(VAR_ED4_PLAY, module);	/* Message einklinken */
     add_rcv(VAR_PUF_PAUSE, module);	/* Message einklinken */
     add_rcv(VAR_PUF_ZEITL, module);	/* Message einklinken */
     

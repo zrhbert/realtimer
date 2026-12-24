@@ -1,14 +1,22 @@
 #define ed4_cue_revision test_ec4_revision
 #define ed4_open_cue test_ec4_open_cue
+#define ed4_event_action test_ec4_event_action
 #include "../src/ec4.c"
 
 static LONG revision;
 static LONG opened_cue;
 static SOUNDOBJ header, first, second;
 static int calls;
+static WORD menu_action = -1;
+static LONG menu_cue;
 
 LONG test_ec4_revision (VOID) { return revision; }
 VOID test_ec4_open_cue (SO_P event) { if (event) opened_cue = event->cue_time; }
+VOID test_ec4_event_action (RTMCLASSP module, WORD action, SO_P event)
+{
+	menu_action = action;
+	menu_cue = event ? event->cue_time : 0;
+}
 
 static VOID cue_message (RTMCLASSP module, WORD type, VOID *data)
 {
@@ -32,10 +40,18 @@ int test_ec4 (FILE *out)
 	MKINFO click = {0};
 	DISPOBJP object;
 	RECT row = {10, 20, 100, 16};
+	RECT row_header;
 	int failures = 0;
 
 	module.status = &status;
 	window.module = &module;
+	window.scroll.x = 10; window.scroll.y = 20;
+	window.scroll.w = 200; window.scroll.h = 160;
+	if ((KIND & INFO) || (KIND & FULLER) == 0)
+	{ fputs ("FAIL EC4 keeps an AES info line below its menu\n", out); failures++; }
+	ComputeWorkDO (&window, 0, &row_header);
+	if (row_header.y != window.scroll.y + gl_hbox)
+	{ fputs ("FAIL EC4 cue rows do not leave room for the header below the menu\n", out); failures++; }
 	ed4.message = cue_message;
 	ed4_module = NULL;
 	if (GetNumEvents (&module) != 0)
@@ -47,6 +63,7 @@ int test_ec4 (FILE *out)
 	header.next = &first; header.prev = &second;
 	first.next = &second; first.prev = &header; first.cue_time = 125;
 	second.next = &header; second.prev = &first; second.cue_time = 250;
+	first.sequence = 1; second.sequence = 2;
 	status.event = header;
 	if (GetNumEvents (&module) != 2)
 	{
@@ -86,9 +103,37 @@ int test_ec4 (FILE *out)
 		list_insert (window.dispobjs, list_new_el (object));
 		click.mox = 12; click.moy = 22; click.breturn = 1;
 		wi_click_mod (&window, &click);
+		if (opened_cue != 250 || !status.has_selection || status.selected_event.sequence != 1)
+		{
+			fputs ("FAIL EC4 single click must select without opening the cue editor\n", out);
+			failures++;
+		}
+		click.breturn = 2;
+		wi_click_mod (&window, &click);
 		if (opened_cue != 125)
 		{
-			fputs ("FAIL EC4 first click opens the cue editor\n", out);
+			fputs ("FAIL EC4 double click must open the selected cue editor\n", out);
+			failures++;
+		}
+		if (ec4_menu[MEC4EVENTS].ob_type != G_TITLE ||
+		    strcmp (ec4_menu[MEC4NEW].ob_spec.free_string, "  Neu            INS ") ||
+		    strcmp (ec4_menu[MEC4EDIT].ob_spec.free_string, "  Edit            ^E ") ||
+		    strcmp (ec4_menu[MEC4DEL].ob_spec.free_string, "  L\224schen        DEL ") ||
+		    strcmp (ec4_menu[MEC4ALLDEL].ob_spec.free_string, "  Alle l\224schen  \007DEL "))
+		{
+			fputs ("FAIL EC4 event menu does not match ED4\n", out);
+			failures++;
+		}
+		handle_menu_mod (&window, MEC4EVENTS, MEC4EDIT);
+		if (menu_action != ED4_EVENT_EDIT || menu_cue != 125)
+		{
+			fputs ("FAIL EC4 Event > Edit does not target the selected cue\n", out);
+			failures++;
+		}
+		handle_menu_mod (&window, MEC4EVENTS, MEC4DEL);
+		if (menu_action != ED4_EVENT_DELETE || menu_cue != 125)
+		{
+			fputs ("FAIL EC4 Event > Delete does not target the selected cue\n", out);
 			failures++;
 		}
 		object->delete (object);

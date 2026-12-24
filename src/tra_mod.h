@@ -19,6 +19,7 @@
 #define TRACYCLE 36  /* BOXTEXT in Baum TRANSPORT */
 #define TRAPUNCHOUT 37  /* BOXTEXT in Baum TRANSPORT */
 #define TRABIGPUF 39  /* BOXTEXT in Baum TRANSPORT */
+#define TRAED4 TRABIGPUF
 #define TRAPUF   40  /* BOXTEXT in Baum TRANSPORT */
 #define TRABIG   41  /* BOXTEXT in Baum TRANSPORT */
 #define TRASYNCLOCK 42  /* BOXTEXT in Baum TRANSPORT */

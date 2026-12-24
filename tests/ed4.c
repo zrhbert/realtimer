@@ -18,11 +18,14 @@ static short test_ed4_graf_mouse (short form, const MFORM *address);
 #define redraw_window test_ed4_redraw_window
 #define open_window test_ed4_open_window
 #define draw_object test_ed4_draw_object
+#define search_window_object test_ed4_search_window_object
 #include "../src/ed4.c"
 #undef top_window
 #undef redraw_window
 #undef open_window
 #undef draw_object
+#undef search_window_object
+extern WINDOWP search_window_object (WORD class, WORD mode, OBJECT *object);
 
 extern VOID top_window (WINDOWP window);
 extern VOID redraw_window (WINDOWP window, CONST RECT *area);
@@ -32,6 +35,15 @@ extern VOID draw_object (WINDOWP window, WORD object);
 static int capture_property, property_redraws, property_tops;
 static int property_draws[EC4CUEOK + 1];
 static int property_mouse_calls;
+static WINDOWP setup_target;
+static WINDOW setup_dialog;
+static BOOLEAN capture_setup;
+
+WINDOWP test_ed4_search_window_object (WORD class, WORD mode, OBJECT *object)
+{
+	if (capture_setup) return &setup_dialog;
+	return search_window_object (class, mode, object);
+}
 
 static short test_ed4_graf_mouse (short form, const MFORM *address)
 {
@@ -47,6 +59,7 @@ VOID test_ed4_draw_object (WINDOWP window, WORD object)
 
 VOID test_ed4_top_window (WINDOWP window)
 {
+    if (capture_setup) { setup_target = window; return; }
     if (capture_property) { property_tops++; return; }
     top_window (window);
 }
@@ -71,6 +84,7 @@ VOID test_ed4_destroy_obj (RTMCLASSP module) { destroyed++; }
 static int sent_count, sent_channel, sent_port, sent_pitch, sent_velocity;
 static TMidiEv midi_event;
 static LONG input_values[6];
+static LONG record_value;
 
 MidiEvPtr test_ed4_midi_new (SHORT type)
 {
@@ -88,6 +102,7 @@ LONG test_ed4_var_get_value (RTMCLASSP module, UWORD variable)
     if (variable == VAR_CMI_PORT1) return 3;
     if (variable == VAR_CMI_CHANNEL2) return 12;
     if (variable == VAR_CMI_PORT2) return 4;
+    if (variable == VAR_RECORD) return record_value;
     if (variable >= VAR_MAAX && variable <= VAR_MAEZ)
         return input_values[variable - VAR_MAAX];
     return 0;
@@ -145,6 +160,19 @@ int test_ed4 (FILE *out)
         xrsrc_obfix (&rs_object[sent_count], 0);
     ed4_setup = rs_trindex[ED4_SETUP];
     ed4_raum = rs_trindex[ED4_RAUM];
+    ed4_menu = rs_trindex[ED4_MENU];
+    {
+        MKINFO key = {0}; WORD title, item;
+        key.alt = TRUE; key.scan_code = 0x1f; key.kreturn = 0x1f00;
+        if (ed4_menu[8].ob_head != MED4SETUPS || ed4_menu[MED4SETUPS].ob_next != MED4INFOANZEIG ||
+            ed4_menu[30].ob_head != MED4INNENRAUM || !is_menu_key (ed4_menu, &key, &title, &item) ||
+            title != MED4INFO || item != MED4SETUPS)
+        { fputs ("FAIL ED4 Info menu and Alt+S route to Setups\n", out); failures++; }
+        setup_dialog.opened = 1; capture_setup = TRUE;
+        handle_menu_mod (&window, MED4INFO, MED4SETUPS);
+        capture_setup = FALSE;
+        if (setup_target != &setup_dialog) { fputs ("FAIL ED4 Info > Setups opens dialog\n", out); failures++; }
+    }
     dialog.object = ed4_setup;
     dialog.flags = WI_MODELESS;
     if (define_setup (&dialog, &module) != &module || dialog.module != &module ||
@@ -221,6 +249,19 @@ int test_ed4 (FILE *out)
     status.speed.z = 5;
     status.volume = 100;
     status.sync = TRUE;
+    {
+        MSG_SET_VAR control = {VAR_ED4_PLAY, FALSE};
+        record_value = TRUE;
+        status.record = TRUE;
+        message (&module, SET_VAR, &control);
+        if (status.sync || status.record)
+        { fputs ("FAIL ED4 deactivation stops recording\n", out); failures++; }
+        control.value = TRUE;
+        message (&module, SET_VAR, &control);
+        if (!status.sync || !status.record)
+        { fputs ("FAIL ED4 activation restores transport recording\n", out); failures++; }
+        record_value = FALSE;
+    }
     status.posit = 1000;
     first.cue_time = 1000;
     first.speed.z = 5;
@@ -333,6 +374,35 @@ int test_ed4 (FILE *out)
         RemoveSO (&late);
     }
     properties = ed4_property_tree ();
+    if (properties[EC4CUESTORE].ob_y != properties[EC4CUEPREVIOUS].ob_y ||
+        properties[EC4CUERECALL].ob_y != properties[EC4CUEPREVIOUS].ob_y ||
+        properties[EC4CUEID].ob_y != properties[EC4CUEPREVIOUS].ob_y ||
+        properties[EC4CUEOK].ob_y != properties[EC4CUEPREVIOUS].ob_y ||
+        properties[EC4CUESTORE].ob_height != properties[EC4CUEPREVIOUS].ob_height ||
+        properties[EC4CUEOK].ob_x + properties[EC4CUEOK].ob_width > properties[ROOT].ob_width)
+    {
+        fputs ("FAIL ED4 cue navigation and actions do not fit one compact row\n", out);
+        failures++;
+    }
+    {
+        WINDOW bottom = {0};
+        DISPOBJP object;
+        LIST_P element;
+        bottom.scroll.w = 320; bottom.scroll.h = 200; bottom.work = bottom.scroll;
+        bottom.dispobjs = list_create ();
+        create_displayobs (&bottom);
+        element = list_next (list_next (bottom.dispobjs));
+        object = (DISPOBJP)element->key;
+        if (object->work.w != 320 || !(object->status->text.mode & TextClear) ||
+            strcmp (object->text[0], "Input: %ld") || strcmp (object->text[1], " X: %ld") ||
+            strcmp (object->text[5], " Obj-Spd: %ld"))
+        { fputs ("FAIL ED4 bottom values do not share one blank between fields\n", out); failures++; }
+        object->delete (object);
+        element = list_next (bottom.dispobjs);
+        object = (DISPOBJP)element->key;
+        object->delete (object);
+        list_destroy (bottom.dispobjs);
+    }
     edited.cue_time = 1250;
     edited.entry_time = 1000;
     edited.exit_time = 2000;
@@ -516,7 +586,7 @@ int test_ed4 (FILE *out)
             status.midi_new = TRUE;
             modulep[1] = &module;
             module.apply = apply;
-            play_task_ed4 (0, 1, 0, 0, 0);
+            play_task_ed4 (0, 1, status.play_generation, 0, 0);
             if (!status.play || status.posit != QUANT || status.z_cursor != 5)
             {
                 fputs ("FAIL ED4 playback advances transport and cursor\n", out);

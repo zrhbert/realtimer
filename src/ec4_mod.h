@@ -5,6 +5,11 @@
 #define MEC4KONFIG 4   /* TITLE in Baum EC4_MENU */
 #define MEC4INFOANZEIG 7   /* STRING in Baum EC4_MENU */
 #define MEC4REIHENF 9   /* STRING in Baum EC4_MENU */
+#define MEC4EVENTS 4
+#define MEC4NEW 9
+#define MEC4EDIT 10
+#define MEC4DEL 11
+#define MEC4ALLDEL 12
 
 #define EC4_HELP 1   /* Formular/Dialog */
 

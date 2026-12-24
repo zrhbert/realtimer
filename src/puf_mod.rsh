@@ -199,7 +199,7 @@ static OBJECT rs_object[] =
          8,        2,        2, G_BOX     ,   /* Object 1  */
   NONE, NORMAL, (LONG)0x00001100L,
   0x0000, 0x0000, 0x0050, 0x0201,
-         1, MPUFINFO, MPUFOPTIONS, G_IBOX    ,   /* Object 2  */
+         1, MPUFINFO, MPUFCOMM, G_IBOX    ,   /* Object 2  */
   NONE, NORMAL, (LONG)0x00000000L,
   0x0002, 0x0000, 0x002F, 0x0301,
   MPUFCOMMANDS,       -1,       -1, G_TITLE   ,   /* Object 3 MPUFINFO */
@@ -211,21 +211,21 @@ static OBJECT rs_object[] =
   MPUFCOMM,       -1,       -1, G_TITLE   ,   /* Object 5 MPUFANZEIGEN */
   NONE, DISABLED, (LONG)" Anzeige",
   0x000F, 0x0000, 0x0009, 0x0301,
-  MPUFOPTIONS,       -1,       -1, G_TITLE   ,   /* Object 6 MPUFCOMM */
+         2,       -1,       -1, G_TITLE   ,   /* Object 6 MPUFCOMM */
   NONE, DISABLED, (LONG)" \232bertragung",
   0x0018, 0x0000, 0x000D, 0x0301,
          2,       -1,       -1, G_TITLE   ,   /* Object 7 MPUFOPTIONS */
-  NONE, NORMAL, (LONG)" Optionen",
+  HIDETREE, DISABLED, (LONG)" Optionen",
   0x0025, 0x0000, 0x000A, 0x0301,
-         0,        9,       19, G_IBOX    ,   /* Object 8  */
+         0,        9,       17, G_IBOX    ,   /* Object 8  */
   NONE, NORMAL, (LONG)0x00000000L,
   0x0000, 0x0301, 0x0050, 0x0017,
-        11, MPUFINFOANZEIG, MPUFINFOANZEIG, G_BOX     ,   /* Object 9  */
+        11, MPUFSETUPS, MPUFINFOANZEIG, G_BOX     ,   /* Object 9  */
   NONE, NORMAL, (LONG)0x00FF1100L,
-  0x0002, 0x0000, 0x0016, 0x0001,
+  0x0002, 0x0000, 0x0016, 0x0002,
          9,       -1,       -1, G_STRING  ,   /* Object 10 MPUFINFOANZEIG */
   NONE, NORMAL, (LONG)"  Info anzeigen... ^I ",
-  0x0000, 0x0000, 0x0016, 0x0001,
+  0x0000, 0x0001, 0x0016, 0x0001,
         14, MPUFDELETEREST, MPUFDELETEALL, G_BOX     ,   /* Object 11  */
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0008, 0x0000, 0x001C, 0x0002,
@@ -244,7 +244,7 @@ static OBJECT rs_object[] =
         14,       -1,       -1, G_STRING  ,   /* Object 16  */
   NONE, DISABLED, (LONG)"  .. nach Koordinaten ",
   0x0000, 0x0001, 0x0016, 0x0001,
-        19, MPUFCOMMBIG, MPUFCOMMBIG, G_BOX     ,   /* Object 17  */
+         8, MPUFCOMMBIG, MPUFCOMMBIG, G_BOX     ,   /* Object 17  */
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x001A, 0x0000, 0x000D, 0x0001,
         17,       -1,       -1, G_STRING  ,   /* Object 18 MPUFCOMMBIG */
@@ -253,9 +253,9 @@ static OBJECT rs_object[] =
          8, MPUFSETUPS, MPUFSETUPS, G_BOX     ,   /* Object 19  */
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0027, 0x0000, 0x000D, 0x0001,
-        19,       -1,       -1, G_STRING  ,   /* Object 20 MPUFSETUPS */
+  MPUFINFOANZEIG,       -1,       -1, G_STRING  ,   /* Object 20 MPUFSETUPS */
   LASTOB, NORMAL, (LONG)"  Setups  \007S ",
-  0x0000, 0x0000, 0x000D, 0x0001,
+  0x0000, 0x0000, 0x0016, 0x0001,
   
   /******** Tree 1 PUF_HELP ****************************************************/
         -1,        1,       13, G_BOX     |0x4000,   /* Object 0  */

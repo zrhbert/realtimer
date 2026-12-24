@@ -148,6 +148,8 @@ GLOBAL WORD signal_color (WORD signal)
 LOCAL WORD space_color (DISPOBJP dispobj, WORD signal)
 {
 	SPACESTATP status = &dispobj->status->space;
+	if (status->color_signal)
+		return status->color_signal > 1 ? signal_color (status->color_signal - 2) : BLACK;
 	if (status->cmo)
 	{
 		WORD input = status->input_system * MAXINPUTS + dispobj->uni[DOUniSpaceInputBase] + signal;
@@ -1148,7 +1150,9 @@ LOCAL VOID StartText (DISPOBJP dispobj)
 			/* Print VAR into Text */
 			if (dispobj->text[x])
 			{
-				if (dispobj->var[x] > 0 || (x == 0 && (status->mode & TextValue)))
+				if ((status->mode & TextBounded) && (dispobj->var_value[x] < -999 || dispobj->var_value[x] > 9999))
+					strcpy (status->text[x], "**** ");
+				else if (dispobj->var[x] > 0 || (x == 0 && (status->mode & TextValue)))
 					sprintf (status->text[x], dispobj->text[x], dispobj->var_value[x]);
 				else
 					strcpy (status->text[x], dispobj->text[x]);
@@ -1262,16 +1266,22 @@ GLOBAL VOID TextCellSize (WORD *cell_w, WORD *cell_h)
 {
 	/* Select the font text display objects draw with and return the
 		cell size the VDI really uses for it. */
+	TextCellSizeMode (TextFontHeight () == 6, cell_w, cell_h);
+}
+
+GLOBAL VOID TextCellSizeMode (BOOLEAN small, WORD *cell_w, WORD *cell_h)
+{
 	WORD	dummy;
 
 	text_default (vdi_handle);
-	vst_height (vdi_handle, TextFontHeight (), &dummy, &dummy, cell_w, cell_h);
+	vst_height (vdi_handle, small ? 6 : gl_hchar, &dummy, &dummy, cell_w, cell_h);
 	InvalidVdiTextState ();		/* measuring may run outside a redraw pass */
 } /* TextCellSize */
 
 LOCAL VOID TextDefaultText (DISPOBJP dispobj)
 {
-	SetVdiTextState ((dispobj->status->text.mode & TextSmall) ? 6 : TextFontHeight ());
+	WORD mode = dispobj->status->text.mode;
+	SetVdiTextState ((mode & TextSmall) ? 6 : (mode & TextLarge) ? gl_hchar : TextFontHeight ());
 } /* TextDefaultText */
 
 /****** Bar ************************************************************/
@@ -2516,7 +2526,7 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 	vsl_ends  (vdi_handle, SQUARED, SQUARED);
 	vsl_type(vdi_handle, SOLID);
 	vsl_width (vdi_handle, status->line_width);
-	vsl_color (vdi_handle, BLACK);
+	vsl_color (vdi_handle, colors > 2 && status->color_signal ? space_color (dispobj, 0) : BLACK);
 
 	if (new || status->kneu)
 	{

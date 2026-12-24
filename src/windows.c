@@ -285,9 +285,10 @@ GLOBAL WORD gem_window_count (VOID)
 GLOBAL WORD gem_window_limit (VOID)
 {
 	LONG value;
+	/* ARAnyM's __NF cookie identifies the emulator, not the AES; EmuTOS
+	   still has classic GEM's eight-window limit. */
 	if (Getcookie (C_MiNT, &value) == 0 || Getcookie (C_MagX, &value) == 0 ||
-	    Getcookie (C_nAES, &value) == 0 || Getcookie (C_Gnva, &value) == 0 ||
-	    Getcookie (0x5f5f4e46L, &value) == 0) /* ARAnyM NatFeat (__NF) */
+	    Getcookie (C_nAES, &value) == 0 || Getcookie (C_Gnva, &value) == 0)
 		return MAX_EXT_GEMWIND;
 	return MAX_GEMWIND;
 }

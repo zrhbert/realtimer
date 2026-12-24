@@ -60,7 +60,9 @@ successful redirection probe. Unavailable methods fall back to `C`.
 The menu also contains placeholders for unimplemented modules. For example,
 COI is not implemented, and POW/BIG are not included in the standard build.
 ED4 and EC4 share cue data; EC4 is a separate list view, not an independent
-sequencer.
+sequencer. ED4 objects are snapshots of the preset position, speed and
+volume, not recorded movements; Z is computed from speed and cue time. See
+[ED4 sound objects](docs/modules.md#ed4obj---ed4-sound-objects).
 
 ## Running and building
 

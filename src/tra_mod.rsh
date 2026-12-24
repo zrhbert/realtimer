@@ -122,7 +122,7 @@ static TEDINFO rs_tedinfo[] =
   "\0",
   "\0",
   IBM  , 0, TE_CNTR , 0x1101, 0, 2, 4, 1,
-  "B+P",
+  "ED4",
   "\0",
   "\0",
   IBM  , 0, TE_CNTR , 0x1101, 0, 2, 4, 1,

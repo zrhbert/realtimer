@@ -665,6 +665,7 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 	{
 		case MCMOINFO: switch (item)
 		{
+			case MCMOSETUPS: dsetup(window); break;
 			case MCMOINFOANZEIG: info_mod(window, NIL);
 										break;
 		} /* switch */
@@ -700,9 +701,6 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 
 		case MCMOOPTIONS: switch (item)
 		{
-			case MCMOSETUPS	:
-				dsetup(window);
-				break;
 			case MCMOINNENRAUM		:
 				akt->innenraum = !akt->innenraum;
 				window->milli = 1;

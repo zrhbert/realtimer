@@ -113,7 +113,9 @@ enum TextMode
 	TextSmall = 4,   /* Use the native 6-pixel font */
 	TextInset = 8,   /* Leave one pixel left and two pixels above the glyphs */
 	TextValue = 16,  /* Format slot zero from an explicit value, not a VAR */
-	TextColor = 32
+	TextColor = 32,
+	TextLarge = 64,
+	TextBounded = 128
 };
 
 enum TypeObject
@@ -269,6 +271,7 @@ typedef struct spacestatus {
 	BOOLEAN	numbers;				/* Numerierung an den Ecken */
 	BOOLEAN cmo;
 	WORD input_system;             /* 0: CM1, 1: CM2 */
+	WORD color_signal;             /* PUF local signal + 1; zero uses normal routing */
 	WORD		line_width;			/* Strichbreite der Anzeige */
 	WORD		base;					/* Nummer des ersten 'echte' Signals (fÅr stereo, quadro, okto) */
 	WORD		form;					/* Raumform fÅr dieses Fenster */
@@ -349,6 +352,7 @@ GLOBAL VOID InvalidSignalPalette (VOID);
 GLOBAL BOOLEAN dispobj_scene_dirty (DISPOBJP dispobj);
 GLOBAL BOOL     SetTextDispobjValue (DISPOBJP dispobj, LONG value);
 GLOBAL VOID     TextCellSize      (WORD *cell_w, WORD *cell_h);
+GLOBAL VOID     TextCellSizeMode  (BOOLEAN small, WORD *cell_w, WORD *cell_h);
 GLOBAL VOID     InvalidVdiTextState (VOID);
 GLOBAL DISPOBJP CreateObjectDispobj (struct window *parent, WORD object, UINT variable, WORD type, CHAR key);
 GLOBAL DISPOBJP CreateBarDispobj (struct window *parent, WORD type, WORD mode, RECT *area, UWORD var, STRING text);

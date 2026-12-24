@@ -6,7 +6,13 @@
 #define hide_mouse test_cmo_hide_mouse
 #define show_mouse test_cmo_show_mouse
 #define open_window test_cmo_open_window
+#define search_window_object test_cmo_search_window_object
+#define top_window test_cmo_top_window
 #include "../src/cmo.c"
+#undef search_window_object
+#undef top_window
+extern WINDOWP search_window_object (WORD class, WORD mode, OBJECT *object);
+extern VOID top_window (WINDOWP window);
 
 static STATUS states[2];
 static SETUP setups[2], standards[2];
@@ -24,6 +30,20 @@ static SHORT redraw_source;
 static int redraw_inject, redraw_injected, redraw_count, incremental_count;
 static int mouse_hidden, unprotected_draw;
 static WINDOWP instance_opened;
+static WINDOWP setup_target;
+static WINDOW setup_dialog;
+static BOOLEAN capture_setup;
+
+WINDOWP test_cmo_search_window_object (WORD class, WORD mode, OBJECT *object)
+{
+	if (capture_setup) return &setup_dialog;
+	return search_window_object (class, mode, object);
+}
+VOID test_cmo_top_window (WINDOWP window)
+{
+	if (capture_setup) { setup_target = window; return; }
+	top_window (window);
+}
 
 BOOLEAN test_cmo_open_window (WINDOWP window)
 {
@@ -608,6 +628,19 @@ int test_cmo (FILE *out)
 		sprintf ((char *)modules[i].object_name, "CMO_%d", i + 1);
 		init_standard (&modules[i], i);
 		setups[i] = standards[i];
+	}
+	{
+		MKINFO key = {0}; WORD title, item;
+		cmo_menu = rs_trindex[CMO_MENU];
+		key.alt = TRUE; key.scan_code = 0x1f; key.kreturn = 0x1f00;
+		if (cmo_menu[9].ob_head != MCMOSETUPS || cmo_menu[MCMOSETUPS].ob_next != MCMOINFOANZEIG ||
+		    cmo_menu[39].ob_head != MCMOINNENRAUM || !is_menu_key (cmo_menu, &key, &title, &item) ||
+		    title != MCMOINFO || item != MCMOSETUPS)
+		{ fputs ("FAIL CMO Info menu and Alt+S route to Setups\n", out); failures++; }
+		setup_dialog.opened = 1; capture_setup = TRUE;
+		handle_menu_mod (&windows[0], MCMOINFO, MCMOSETUPS);
+		capture_setup = FALSE;
+		if (setup_target != &setup_dialog) { fputs ("FAIL CMO Info > Setups opens dialog\n", out); failures++; }
 	}
 	if (setups[0].midi_channel != 16 || setups[1].midi_channel != 15)
 	{

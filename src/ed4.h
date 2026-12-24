@@ -34,6 +34,8 @@ enum {
 		GET_NUM_EVENTS
 };
 
+enum { ED4_EVENT_NEW, ED4_EVENT_EDIT, ED4_EVENT_DELETE, ED4_EVENT_DELETE_ALL };
+
 /****** VARIABLES ************************************************************/
 
 /****** FUNCTIONS ************************************************************/
@@ -42,6 +44,7 @@ GLOBAL BOOLEAN init_ed4  _((VOID));
 GLOBAL LONG ed4_cue_revision _((VOID));
 GLOBAL LONG ed4_selected_cue _((VOID));
 GLOBAL VOID ed4_open_cue _((SO_P event));
+GLOBAL VOID ed4_event_action _((struct rtmclass *module, WORD action, SO_P event));
 
 #endif /* __ED4__ */
 

@@ -1468,12 +1468,12 @@ static OBJECT rs_object[] =
          0,        8,       30, G_IBOX    ,   /* Object 7  */
   NONE, NORMAL, (LONG)0x00000000L,
   0x0000, 0x0301, 0x0050, 0x0017,
-        10, MED4INFOANZEIG, MED4INFOANZEIG, G_BOX     ,   /* Object 8  */
+        10, MED4SETUPS, MED4INFOANZEIG, G_BOX     ,   /* Object 8  */
   NONE, NORMAL, (LONG)0x00FF1100L,
-  0x0002, 0x0000, 0x0016, 0x0001,
+  0x0002, 0x0000, 0x0016, 0x0002,
          8,       -1,       -1, G_STRING  ,   /* Object 9 MED4INFOANZEIG */
   NONE, NORMAL, (LONG)"  Info anzeigen... ^I ",
-  0x0000, 0x0000, 0x0016, 0x0001,
+  0x0000, 0x0001, 0x0016, 0x0001,
         15, MED4NEW , MED4ALLDEL, G_BOX     ,   /* Object 10  */
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0008, 0x0000, 0x0015, 0x0004,
@@ -1534,18 +1534,18 @@ static OBJECT rs_object[] =
         15,       -1,       -1, G_STRING  ,   /* Object 29 MED4KREISFORM */
   NONE, NORMAL, (LONG)"  8 Ch Kreisform         \007K ",
   0x0000, 0x000D, 0x001C, 0x0001,
-         7, MED4SETUPS, MED4PERSPEKTIVE, G_BOX     ,   /* Object 30  */
+         7, MED4INNENRAUM, MED4PERSPEKTIVE, G_BOX     ,   /* Object 30  */
   NONE, NORMAL, (LONG)0x00FF1000L,
-  0x0019, 0x0000, 0x0014, 0x0003,
-  MED4INNENRAUM,       -1,       -1, G_STRING  ,   /* Object 31 MED4SETUPS */
+  0x0019, 0x0000, 0x0014, 0x0002,
+  MED4INFOANZEIG,       -1,       -1, G_STRING  ,   /* Object 31 MED4SETUPS */
   NONE, NORMAL, (LONG)"  Setups         \007S ",
-  0x0000, 0x0000, 0x0014, 0x0001,
+  0x0000, 0x0000, 0x0016, 0x0001,
   MED4PERSPEKTIVE,       -1,       -1, G_STRING  ,   /* Object 32 MED4INNENRAUM */
   NONE, NORMAL, (LONG)"  nur Innenraum  \007I ",
-  0x0000, 0x0001, 0x0014, 0x0001,
+  0x0000, 0x0000, 0x0014, 0x0001,
         30,       -1,       -1, G_STRING  ,   /* Object 33 MED4PERSPEKTIVE */
   LASTOB, DISABLED, (LONG)"  Perspektive    \007P ",
-  0x0000, 0x0002, 0x0014, 0x0001,
+  0x0000, 0x0001, 0x0014, 0x0001,
   
   /******** Tree 1 ED4_HELP ****************************************************/
         -1,        1,       13, G_BOX     |0x4000,   /* Object 0  */

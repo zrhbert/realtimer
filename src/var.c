@@ -63,7 +63,7 @@
 /****** TYPES ****************************************************************/
 typedef struct setup
 {
-	UWORD	quelle [MAXSETVARS];			/* Nummern der Variablen die verwendet werden */
+	UWORD	quelle [MAXSETVARS];			/* Indexed by setup slot (0-39) */
 } SETUP;
 
 typedef struct setup *SET_P;
@@ -476,11 +476,11 @@ PRIVATE VOID    get_dbox	(RTMCLASSP module)
 	STRING 	s;
 	UWORD		variable, offset;
 	
-	for (variable = 0; variable < MAXSETVARS/2; variable++)
+	for (variable = 0; variable < MAXSETVARS; variable++)
 	{
 		offset = doffset(variable);
 		get_ptext (var_setup, VARQUELLE1 + offset, s);
-		sscanf (s, "%hu", &ed->quelle[VAR_VAR0 + variable]);
+		sscanf (s, "%hu", &ed->quelle[variable]);
 	} /* for */
 } /* get_dbox */
 
@@ -496,7 +496,7 @@ PRIVATE VOID    set_dbox	(RTMCLASSP module)
 		offset = doffset(variable);
 		sprintf (s, "%d", variable + 1);
 		set_ptext (var_setup, VARNUMMER1 + offset, s);
-		quelle = ed->quelle[VAR_VAR0 + variable];	/* Die Quelle dieser VAR */
+		quelle = ed->quelle[variable];	/* Die Quelle dieser VAR */
 		sprintf (s, "%d", quelle);
 		set_ptext (var_setup, VARQUELLE1 + offset, s);
 		set_ptext (var_setup, VARQUELLNAME1 + offset, sysvar[quelle].name);
@@ -537,8 +537,8 @@ PRIVATE VOID    send_messages	(RTMCLASSP module)
 	/* Alle Variablen im Setup durchgehen */
 	for (variable = VAR_VAR0; variable < MAXSETVARS + VAR_VAR0; variable++)
 	{
-		alt = akt->quelle[variable];	/* Alte Zuweisung */
-		neu = ed->quelle[variable];	/* Neue Zuweisung */
+		alt = akt->quelle[variable - VAR_VAR0];	/* Alte Zuweisung */
+		neu = ed->quelle[variable - VAR_VAR0];	/* Neue Zuweisung */
 		
 		/* Schauen, ob sich die Zuweisung zu den sysvars geändert hat */
 		if (neu < MAXSYSVARS)
@@ -703,11 +703,11 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 						found = TRUE;
 						do{
 							if (mk->momask == 0x001)		/* linke Taste */
-								x = ed->quelle[VAR_VAR0 + variable]-1;
+								x = ed->quelle[variable]-1;
 							else if (mk->momask == 0x002)	/* rechte Taste */
-								x = ed->quelle[VAR_VAR0 + variable]+1;
+								x = ed->quelle[variable]+1;
 							minmaxsetup(&x, MAXSYSVARS);
-							ed->quelle[VAR_VAR0 + variable] = (UWORD) x;
+							ed->quelle[variable] = (UWORD) x;
 							module->set_dbox(module);
 							draw_object(window, VARQUELLE1 + offset);
 							draw_object(window, VARQUELLNAME1 + offset);
@@ -1244,6 +1244,7 @@ PRIVATE VOID init_variables (RTMCLASSP module)
 	set_daktstat(30);
 	DefineBoolVar(VAR_RECORD, 			"RECORD", 0);
 	DefineBoolVar(VAR_PUF_PLAY, 		"PUF Sync", 0);
+	DefineBoolVar(VAR_ED4_PLAY, 		"ED4 Sync", 0);
 	DefineBoolVar(VAR_PUF_ZEITLUPE, 	"PUF Zeitl.", 0);
 	DefineBoolVar(VAR_PUF_PAUSE, 		"PUF Pause", 0);
 

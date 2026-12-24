@@ -10,9 +10,10 @@ Use the links below to move between modules.
 
 Modules: @{TRA link TRA}, @{PUF link PUF}, @{MAN link MAN}, @{VAR link VAR}, @{GEN link GEN}, @{GMI link GMI}
 Modules: @{WIN link WIN}, @{CMI link CMI}, @{CMO link CMO}, @{KOO link KOO}, @{A3D link A3D}, @{ED4 link ED4}
-Modules: @{EC4 link EC4}, @{PUFED4 link PUFED4}, @{MAA link MAA}, @{MAE link MAE}, @{MTR link MTR}, @{LFO link LFO}
-Modules: @{SPG link SPG}, @{SPO link SPO}, @{SPS link SPS}, @{SYN link SYN}, @{PAR link PAR}, @{EFF link EFF}
-Modules: @{COI link COI}, @{POW link POW}, @{BIG link BIG}, @{LOGIN link LOGIN}, @{SPEICHERN link SPEICHERN}, @{REALTIMER link REALTIMER}
+Modules: @{EC4 link EC4}, @{ED4OBJ link ED4OBJ}, @{PUFED4 link PUFED4}, @{MAA link MAA}, @{MAE link MAE}, @{MTR link MTR}
+Modules: @{LFO link LFO}, @{SPG link SPG}, @{SPO link SPO}, @{SPS link SPS}, @{SYN link SYN}, @{PAR link PAR}
+Modules: @{EFF link EFF}, @{COI link COI}, @{POW link POW}, @{BIG link BIG}, @{LOGIN link LOGIN}, @{SPEICHERN link SPEICHERN}
+Modules: @{REALTIMER link REALTIMER}
 @endnode
 
 @node "TRA" "Transport"
@@ -21,6 +22,8 @@ Ctrl+Space toggles play/stop; Ctrl+R toggles recording. The C shortcut toggles
 the Atari speaker click. BPM is editable from 20 to 300; double-click opens
 the numeric editor. The default is 120. TRA and synchronized PUF playback
 share tempo. The left and right locators define the cycle boundaries.
+The PUF and ED4 buttons independently enable their modules for synchronized
+recording and playback.
 
 Related: @{PUF link PUF}, @{VAR link VAR}, @{SYN link SYN}.
 @endnode
@@ -31,7 +34,12 @@ volume and speed. The timeline uses a nominal 125 ms sample grid; TRA tempo
 scales playback time, not stored positions. The setup dialog changes the
 visible rows, zoom and recording options. The PUF and BIG synchronization
 controls are in TRA. PUF records the MAN chain, not ED4's cue output; see
-@{PUFED4 link PUFED4}.
+@{PUFED4 link PUFED4}. The 3D position markers and signal numbers use the same
+colours as A3D; signal 0 is the reference point.
+Track height can be reduced to 10 pixels on systems with the small font;
+the cube and plot scale with it. The window has a maximize button.
+
+Open Info > Setups (Alt+S) for its setup dialog.
 
 Related: @{TRA link TRA}, @{MAN link MAN}, @{ED4 link ED4}, @{PUFED4 link PUFED4}.
 @endnode
@@ -49,6 +57,22 @@ Related: @{VAR link VAR}, @{LFO link LFO}, @{CMI link CMI}, @{CMO link CMO}.
 VAR exposes the shared system variables and their MIDI/controller mappings.
 The setup number selects a preset. Use the module's setup controls to assign
 variables; changed values are distributed to registered modules.
+
+The setup has 40 slots, VAR 0-39. Each slot names a source system variable
+(0-998) and then mirrors that source's value. The standard setup uses:
+
+- VAR 0-31: MIDI controllers 0-31
+- VAR 32: pitch bend
+- VAR 33-35: MAE X/Y/Z
+- VAR 36-38: POW X/Y/Z
+- VAR 39: unused
+
+Other modules read the slots as inputs. For example, ED4 takes the preset
+position, speed and volume for new sound objects from VAR 0-4 and VAR 6, and
+LFO can use them as sources. KOO shows all 40 values in its SysVAR grid.
+
+A source passes its value to only one slot. If several slots name the same
+source, only the slot assigned last is updated.
 
 Related: @{MAN link MAN}, @{CMI link CMI}, @{CMO link CMO}, @{KOO link KOO}.
 @endnode
@@ -76,6 +100,8 @@ name replaces that layout. Select a name and choose Apply to restore its
 window positions and open/closed states. Delete removes the selected layout.
 Up to eight layouts are stored in SETUPS\WINDOWS.WIN. Positions are kept
 within the current desktop; windows not present in a layout are left alone.
+The WIN manager remains open after Apply; window redraws finish before it
+returns to the foreground.
 @endnode
 
 @node "CMI" "Cybermove MIDI input"
@@ -103,6 +129,8 @@ signals are highlighted; their colour follows the PUF signal, not the cube
 number. Unassigned inputs stay black. If several signals share an input, the
 lowest PUF signal determines its colour.
 
+Open Info > Setups (Alt+S) for its setup dialog.
+
 Related: @{CMI link CMI}, @{A3D link A3D}, @{KOO link KOO}.
 @endnode
 
@@ -112,8 +140,19 @@ assignments. The rows use local signal numbers 0-8; signal 0 is the guide
 point and is not a CMO MIDI input. CMI signal 1-8 maps to KOO rows 1-8
 and to the inputs selected in CMI; their CMO system can differ from the
 default system 1.
+KOO switches to the small font when its window cannot fit the full table
+vertically with the large font, and switches back when made taller.
 
-Related: @{CMI link CMI}, @{CMO link CMO}, @{A3D link A3D}, @{PUF link PUF}.
+Below the signal table, KOO shows the PanBr and PanPos rows (channel pairs
+1-2 to 7-8) and the QuadBr and QuadPos rows (channel groups 1-4 and 5-8).
+The SysVAR block shows all 40 VAR setup slots as four rows of ten: VAR 0-9,
+10-19, 20-29 and 30-39. The row labels are the starting slot; add the
+column header to get the VAR number. Values come from VAR's source
+variables, such as MIDI controllers, pitch bend and mouse axes. KOO does
+not compute them. Values outside -999 to 9999 are shown as .
+See @{VAR link VAR} for the slot sources.
+
+Related: @{CMI link CMI}, @{CMO link CMO}, @{A3D link A3D}, @{PUF link PUF}, @{VAR link VAR}.
 @endnode
 
 @node "A3D" "3D position display"
@@ -122,6 +161,8 @@ an X/Z top view. The setup controls visibility and crosshairs for local
 signals 0-8. Signal 0 is the guide point; signals 1-8 share the identity
 of KOO rows 1-8 and the corresponding CMI inputs. It reads local PUF
 positions, not CMO MIDI events.
+
+Open Info > Setups (Alt+S) for its setup dialog.
 
 Related: @{KOO link KOO}, @{CMO link CMO}, @{PUF link PUF}.
 @endnode
@@ -135,17 +176,61 @@ applied values. The closer asks before discarding edits. The editor shows
 cue, entry and exit times, speed, volume, CMI inputs/offsets and MIDI
 key/channel/velocity/port. Minus/plus, First/Last and the ID field navigate;
 Store copies values to the indicated ID and Recall copies from it.
-ED4 runs beside PUF rather than feeding it; see @{PUFED4 link PUFED4}.
+Open Info > Setups (Alt+S) for its setup dialog. ED4 runs beside PUF
+rather than feeding it; see @{PUFED4 link PUFED4}. How
+objects are created and moved is described in @{ED4OBJ link ED4OBJ}.
 
-Related: @{EC4 link EC4}, @{PUF link PUF}, @{CMI link CMI}, @{PUFED4 link PUFED4}.
+Related: @{EC4 link EC4}, @{ED4OBJ link ED4OBJ}, @{PUF link PUF}, @{CMI link CMI},
+@{PUFED4 link PUFED4}.
 @endnode
 
 @node "EC4" "Cue list"
 EC4 lists ED4 sound objects by cue time and shows stable cue IDs. Click a row
-to open the shared ED4 editor. The current editor cue is highlighted. EC4
-is a view of ED4's cue data, not a separate sequencer.
+to select it; double-click to open it in the shared ED4 editor. The Event
+menu provides the same New, Edit, Delete and Delete All actions as ED4 and
+acts on the selected row. The current selection is highlighted. EC4 is a
+view of ED4's cue data, not a separate sequencer. The editable fields are
+explained in @{ED4OBJ link ED4OBJ}. The menu is above the column headings.
 
-Related: @{ED4 link ED4}, @{TRA link TRA}.
+Related: @{ED4 link ED4}, @{ED4OBJ link ED4OBJ}, @{TRA link TRA}.
+@endnode
+
+@node "ED4OBJ" "ED4 sound objects"
+An ED4 sound object is a snapshot, not a recording. Event > Neu or Insert
+copies ED4's current presets into a new object; later movement of the
+input is not stored. The TRA record switch does not write into ED4.
+
+Presets: the ED4 setup selects MAE (default) or MAA as input. Two mouse
+axes set the X/Y start position; the third sets the Z speed (divided by
+3; 0 becomes 1). Volume is 127. A new object uses two CMI inputs, the
+current preset input and the next one, with the second signal 30 units to
+the right; the preset input then advances by one. Other signals are off.
+
+Times: the cue time is when the object crosses Z = 0. A new object gets
+cue = now + 63 / |Z speed| steps (1 step = 125 ms), so it enters the room
+about now. Entry and exit are half the crossing time before and after
+the cue, so the object is active while it crosses the room.
+
+Z: no start Z is stored. While active, at each step:
+
+- Z = Z speed x steps since cue
+- X = start X + X speed x steps since cue
+- Y = start Y + Y speed x steps since cue
+
+Positive Z speed runs from about -63 to +63, negative from +63 to -63.
+Steps are whole numbers, so the ends are rounded toward 0 to a multiple of
+the speed (speed 5 runs from -60 to +60). Other signals add their X/Y/Z
+offsets. At most 8 signals are output at once across all active objects.
+When an object becomes active it sends its trigger note if velocity > 0.
+
+Editing in EC4 or ED4 changes these stored values: cue, entry and exit
+time, X/Y/Z speed, volume, CMI input and offset per signal, and the
+trigger key/velocity/channel/port. Moving the cue moves the Z = 0
+crossing; editing entry/exit shortens or extends the active stretch
+without changing Z at a given time. Objects are re-sorted by cue time.
+To capture a live gesture over time, record it in @{PUF link PUF}.
+
+Related: @{ED4 link ED4}, @{EC4 link EC4}, @{MAE link MAE}, @{MAA link MAA}, @{PUFED4 link PUFED4}.
 @endnode
 
 @node "PUFED4" "PUF and ED4 together"

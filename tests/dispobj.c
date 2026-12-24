@@ -23,6 +23,7 @@ static LONG test_space_var_get_value (RTMCLASSP module, UWORD variable)
 		return test_tracks[variable - VAR_CMI_SIGNAL1 + 1];
 	if (variable >= VAR_PUF_PLAY_SIG0 + 1 && variable < VAR_PUF_PLAY_SIG0 + MAXSIGNALS)
 		return test_outputs[variable - VAR_PUF_PLAY_SIG0];
+	if (!module) return 0;
 	return var_get_value (module, variable);
 }
 

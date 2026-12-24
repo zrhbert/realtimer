@@ -48,7 +48,7 @@
 
 /****** DEFINES **************************************************************/
 
-#define KIND   (NAME|INFO|CLOSER|FULLER|MOVER|SIZER|UPARROW|DNARROW|VSLIDE|LFARROW|RTARROW|HSLIDE)
+#define KIND   (NAME|CLOSER|FULLER|MOVER|SIZER|UPARROW|DNARROW|VSLIDE|LFARROW|RTARROW|HSLIDE)
 #define FLAGS  (WI_RESIDENT | WI_MOUSE | WI_NOSCROLL)
 #define XFAC   gl_wbox                  /* X-Faktor */
 #define YFAC   gl_hbox                  /* Y-Faktor */
@@ -77,6 +77,8 @@ typedef struct status
 {
 	BOOL	new;
 	SOUNDOBJ	event;
+	SOUNDOBJ	selected_event;
+	BOOLEAN		has_selection;
 	WORD		num_events;					/* Anzahl der Events im Fenster */
 	RTMCLASSP	refmodule;				/* Das Bezugsmodul */
 	LONG revision;
@@ -92,6 +94,22 @@ PRIVATE OBJECT *ec4_help;
 PRIVATE OBJECT *ec4_desk;
 PRIVATE OBJECT *ec4_text;
 PRIVATE OBJECT *ec4_info;
+PRIVATE OBJECT ec4_menu[] =
+{
+	{ -1, 1, 5, G_IBOX, NONE, NORMAL, 0, 0, 0, 0x0050, 0x0019 },
+	{ 5, 2, 2, G_BOX, NONE, NORMAL, (LONG)0x00001100L, 0, 0, 0x0050, 0x0201 },
+	{ 1, MEC4INFO, MEC4EVENTS, G_IBOX, NONE, NORMAL, 0, 2, 0, 0x000D, 0x0301 },
+	{ MEC4EVENTS, -1, -1, G_TITLE, NONE, NORMAL, (LONG)" Info", 0, 0, 6, 0x0301 },
+	{ 2, -1, -1, G_TITLE, NONE, NORMAL, (LONG)" Event", 6, 0, 7, 0x0301 },
+	{ 0, 6, 8, G_IBOX, NONE, NORMAL, 0, 0, 0x0301, 0x0050, 0x0017 },
+	{ 8, MEC4INFOANZEIG, MEC4INFOANZEIG, G_BOX, NONE, NORMAL, (LONG)0x00FF1100L, 2, 0, 0x0016, 1 },
+	{ 6, -1, -1, G_STRING, NONE, NORMAL, (LONG)"  Info anzeigen... ^I ", 0, 0, 0x0016, 1 },
+	{ 5, MEC4NEW, MEC4ALLDEL, G_BOX, NONE, NORMAL, (LONG)0x00FF1000L, 8, 0, 0x0015, 4 },
+	{ MEC4EDIT, -1, -1, G_STRING, NONE, NORMAL, (LONG)"  Neu            INS ", 0, 0, 0x0015, 1 },
+	{ MEC4DEL, -1, -1, G_STRING, NONE, NORMAL, (LONG)"  Edit            ^E ", 0, 1, 0x0015, 1 },
+	{ MEC4ALLDEL, -1, -1, G_STRING, NONE, NORMAL, (LONG)"  L\224schen        DEL ", 0, 2, 0x0015, 1 },
+	{ 8, -1, -1, G_STRING, LASTOB, NORMAL, (LONG)"  Alle l\224schen  \007DEL ", 0, 3, 0x0015, 1 }
+};
 
 PRIVATE WORD		instance_count = 0;			/* Anzahl der Instanzen */
 PRIVATE CONST WORD max_instances = 20;			/* Max Anzahl Instanzen */
@@ -297,7 +315,7 @@ PRIVATE VOID wi_click_editor (WINDOWP window, MKINFO *mk)
 PRIVATE VOID deditor (WINDOWP refwindow)
 {
 	STAT_P status = Status(refwindow);
-	ed4_open_cue (&status->event);
+	ed4_open_cue (status->has_selection ? &status->selected_event : &status->event);
 } /* deditor */
 
 PRIVATE RTMCLASSP define_editor (WINDOWP window, RTMCLASSP refmodule)
@@ -501,7 +519,6 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	DISPOBJP	dispobj;
 	BOOL 		found = FALSE;
 	
-	/* The event handler calls us on a button event; open on the first click. */
 	header = window->dispobjs;
 	element = list_next(header);
 	while (!found && element != header)
@@ -514,12 +531,49 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	if (found)
 	{
 		soundstatus = (SOSTATP)dispobj->status;
-		status->event = soundstatus->event;
-		if (!ed4_module) return;
-		deditor(window);
+		if (!soundstatus->event.sequence && !soundstatus->event.cue_time) return;
+		status->selected_event = soundstatus->event;
+		status->has_selection = TRUE;
+		status->new = TRUE;
+		redraw_window (window, &window->scroll);
+		if (mk->breturn == 2 && ed4_module) deditor (window);
 	} /* if found */
 	
 } /* wi_click_mod */
+
+PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
+{
+	STAT_P status = Status(window);
+	WORD action = -1;
+	if (title == MEC4INFO && item == MEC4INFOANZEIG)
+		info_mod (window, NIL);
+	else if (title == MEC4EVENTS)
+	{
+		switch (item)
+		{
+			case MEC4NEW: action = ED4_EVENT_NEW; break;
+			case MEC4EDIT: action = ED4_EVENT_EDIT; break;
+			case MEC4DEL: action = ED4_EVENT_DELETE; break;
+			case MEC4ALLDEL: action = ED4_EVENT_DELETE_ALL; break;
+		}
+		if (action >= 0 && ed4_module)
+		{
+			ed4_event_action (ed4_module, action, status->has_selection ? &status->selected_event : NULL);
+			status->new = TRUE;
+			window->milli = 1;
+		}
+	}
+	if (window) menu_normal (window, title, TRUE);
+}
+
+PRIVATE BOOLEAN wi_key_mod (WINDOWP window, MKINFO *mk)
+{
+	BOOLEAN handled = FALSE;
+	if (mk->scan_code == INSERT) { handle_menu_mod (window, MEC4EVENTS, MEC4NEW); handled = TRUE; }
+	else if (mk->scan_code == DELETE)
+		{ handle_menu_mod (window, MEC4EVENTS, mk->ctrl ? MEC4ALLDEL : MEC4DEL); handled = TRUE; }
+	return handled | menu_key (window, mk);
+}
 
 PRIVATE VOID wi_close_mod (WINDOWP window)
 {
@@ -541,6 +595,17 @@ PRIVATE VOID wi_draw_mod (WINDOWP window)
 	{
 		clr_scroll (window);
 	} /* if */
+	{
+		RECT area = window->scroll, saved = clip;
+		area.h = gl_hbox;
+		if (rc_intersect (&clip, &area))
+		{
+			set_clip (TRUE, &area);
+			text_default (vdi_handle);
+			v_gtext (vdi_handle, area.x, area.y, window->info);
+			set_clip (TRUE, &saved);
+		}
+	}
 
 } /* wi_draw_mod */
 
@@ -557,6 +622,7 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 	DISPOBJP	dispobj;
 	LIST_P	header, element;
 	BOOLEAN	new = status->new || (window->flags & WI_JUNK);
+	BOOLEAN selected_found = FALSE;
 	WORD		num_objs, rows, cols, obj_number = 0;
 	WORD		signal, obj_nr = 0;
 	SOSTATP	soundstatus;
@@ -586,15 +652,21 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
 		GetNextEvent(module);
 			
 		if (new) {
+			BOOLEAN selected = status->has_selection ?
+			                   status->selected_event.sequence == status->event.sequence &&
+			                   (status->event.sequence || status->selected_event.cue_time == status->event.cue_time) :
+			                   status->event.sequence == ed4_selected_cue ();
+			if (selected && status->has_selection) selected_found = TRUE;
 			dispobj->new	= TRUE;
 			dispobj->set_uni (dispobj, DOUniSOEvent, (LONG)&status->event);
-			dispobj->set_uni (dispobj, DOUniSOSelected, status->event.sequence == ed4_selected_cue ());
+			dispobj->set_uni (dispobj, DOUniSOSelected, selected);
 			ComputeWorkDO (window, obj_number, &work);
 			dispobj->set_work (dispobj, &work);
 		} /* if new */
 		obj_number++;
 		element = list_next(element);
 	} /* while */
+	if (status->has_selection && new && !selected_found) status->has_selection = FALSE;
 
 } /* wi_start_mod */
 
@@ -678,6 +750,8 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 		window->exit_obj  = 0;
 		window->object    = 0;
 		window->menu      = menu;
+		window->hndl_menu = handle_menu_mod;
+		window->key       = wi_key_mod;
 		window->click     = wi_click_mod;
 		window->draw		= wi_draw_mod;
 		window->close     = wi_close_mod;
@@ -713,7 +787,7 @@ PRIVATE VOID ComputeWorkDO (WINDOWP window, WORD obj_num, RECT *work)
 	WORD		h = gl_hbox;
 	
 	work->x = scroll->x ;
-	work->y = scroll->y + h*obj_num;
+	work->y = scroll->y + h * (obj_num + 1);
 	work->w = scroll->w;
 	work->h = h;
 } /* ComputeWorkDO */
@@ -914,7 +988,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->set_setnr(module, 0);		
 	
 		/* Fenster generieren */
-		window = crt_mod (ec4_cue, NULL, IEC4);
+		window = crt_mod (ec4_cue, ec4_menu, IEC4);
 		/* Modul-Struktur einbinden */
 		window->module 	= (VOID*) module;
 		module->window		= window;
@@ -988,6 +1062,8 @@ for (i = 0; i < NUM_OBS; i++)
 	fix_objs (ec4_desk, TRUE);
 	fix_objs (ec4_text, TRUE);
 	fix_objs (ec4_info, TRUE);
+	for (i = 0; i <= MEC4ALLDEL; i++) xrsrc_obfix (ec4_menu, i);
+	fix_objs (ec4_menu, FALSE);
 	
 	do_flags (ec4_setup, EC4CANCEL, UNDO_FLAG);
 	do_flags (ec4_setup, EC4HELP, HELP_FLAG);

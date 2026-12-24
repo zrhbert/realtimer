@@ -17,6 +17,8 @@
 #define v_gtext test_puf_v_gtext
 #define v_pline test_puf_v_pline
 #define SetTextDispobjValue test_puf_set_text_value
+#define search_window_object test_puf_search_window_object
+#define top_window test_puf_top_window
 VOID test_puf_v_gtext (WORD handle, WORD x, WORD y, const char *text);
 VOID test_puf_v_pline (WORD handle, WORD count, WORD *xy);
 WORD test_puf_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h);
@@ -30,6 +32,10 @@ WORD test_puf_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD
 #undef v_pline
 #undef wind_get
 #undef SetTextDispobjValue
+#undef search_window_object
+#undef top_window
+extern WINDOWP search_window_object (WORD class, WORD mode, OBJECT *object);
+extern VOID top_window (WINDOWP window);
 
 extern VOID redraw_window (WINDOWP window, CONST RECT *area);
 extern VOID set_sliders (WINDOWP window, WORD which, WORD mode);
@@ -43,6 +49,7 @@ extern VOID *mem_alloc (LONG size);
 static int capture_redraws, render_redraws, redraw_count;
 static int text_draws, cursor_draws;
 static int ruler_draws, zoom_draws;
+static WORD label_colors[MAXSIGNALS];
 static int cursor_x = -1, cursor_rects, cursor_rect_index, cursor_gets;
 static RECT cursor_visible[2];
 
@@ -55,6 +62,12 @@ BOOL test_puf_set_text_value (DISPOBJP object, LONG value)
 
 VOID test_puf_v_gtext (WORD handle, WORD x, WORD y, const char *text)
 {
+	if (capture_redraws && strlen (text) == 1 && text[0] >= '0' && text[0] <= '8')
+	{
+		WORD attributes[10];
+		vqt_attributes (handle, attributes);
+		label_colors[text[0] - '0'] = attributes[1];
+	}
 	if (capture_redraws && strlen (text) == 6 && strchr ("XYZV", text[0]))
 		text_draws++;
 	if (capture_redraws && strlen (text) == 9 && text[2] == ':' && text[5] == '.')
@@ -91,6 +104,20 @@ static PUFEVENT head, events[5];
 static LONG output_variables[MAXSYSVARS];
 static int resets, freed_buffers, freed_locator, destroyed;
 static int fail_allocations, allocation_attempts;
+static WINDOWP setup_target;
+static WINDOW setup_dialog;
+static BOOLEAN capture_setup;
+
+WINDOWP test_puf_search_window_object (WORD class, WORD mode, OBJECT *object)
+{
+	if (capture_setup) return &setup_dialog;
+	return search_window_object (class, mode, object);
+}
+VOID test_puf_top_window (WINDOWP window)
+{
+	if (capture_setup) { setup_target = window; return; }
+	top_window (window);
+}
 static RECT redraws[16];
 static int clear_count, cube_draws, cube_full_draws, cube_incremental_draws;
 static VOID (*original_cube_draw) (DISPOBJP);
@@ -223,7 +250,7 @@ int test_puf_timeline_render (FILE *out)
 	WINDOW display_window = {0};
 	KOOR_ALL samples[3] = {0};
 	RECT old_desk = desk, old_clip = clip;
-	WORD old_handle = vdi_handle, old_wchar = gl_wchar, old_hchar = gl_hchar;
+	WORD old_handle = vdi_handle, old_wchar = gl_wchar, old_hchar = gl_hchar, old_colors = colors;
 	WORD work_in[11], work_out[57], width, height, cell_width, cell_height;
 	WORD x, y, pixel, color, tick, background, text_x, text_y, cube_x, cube_y;
 	WORD min_x, max_x, min_y, max_y;
@@ -244,6 +271,7 @@ int test_puf_timeline_render (FILE *out)
 	for (i = 0; i < 10; i++) work_in[i] = 1;
 	work_in[10] = RC;
 	v_opnvwk (work_in, &vdi_handle, work_out);
+	colors = work_out[13];
 	if (!vdi_handle)
 	{
 		fputs ("FAIL opening VDI workstation for PUF timeline rendering\n", out);
@@ -300,6 +328,11 @@ int test_puf_timeline_render (FILE *out)
 		failures++;
 	}
 	space = &display.timeline_cube->status->space;
+	if (space->color_signal)
+	{
+		fputs ("FAIL PUF cube color override was set before drawing a signal\n", out);
+		failures++;
+	}
 	cube_work.w = cube_work.h = display.timeline_cube_work;
 	cube_work.x = cube_work.y = (PUF_CUBE_SIZE - cube_work.w) / 2;
 	display.timeline_cube->set_work (display.timeline_cube, &cube_work);
@@ -336,7 +369,17 @@ int test_puf_timeline_render (FILE *out)
 	}
 	v_hide_c (vdi_handle);
 	set_clip (TRUE, &display_window.scroll);
+	capture_redraws = TRUE;
 	wi_draw_mod (&display_window);
+	capture_redraws = FALSE;
+	if (label_colors[0] != BLACK || label_colors[1] != signal_color (0) ||
+	    space->color_signal < 2 || space->color_signal > MAXSIGNALS ||
+	    (colors > 2 && label_colors[1] == BLACK))
+	{
+		fprintf (out, "FAIL PUF signal numbers and cube do not use the corresponding A3D colors (%d %d %d %d)\n",
+		         label_colors[0], label_colors[1], signal_color (0), space->color_signal);
+		failures++;
+	}
 	text_x = display_window.scroll.x + 54 + 2 * gl_wchar;
 	text_y = display_window.scroll.y + PUF_HEADER_HEIGHT + 4;
 	cube_x = display_window.scroll.x + 2 * gl_wchar;
@@ -710,6 +753,7 @@ done:
 	vdi_handle = old_handle;
 	gl_wchar = old_wchar;
 	gl_hchar = old_hchar;
+	colors = old_colors;
 	desk = old_desk;
 	clip = old_clip;
 	appl_exit ();
@@ -873,6 +917,18 @@ static int test_puf_timeline_setup (FILE *out)
 		fputs ("FAIL PUF setup configures visible tracks, text and pixel sizes\n", out);
 		failures++;
 	}
+	settings.hoehe = 10;
+	timeline_apply_setup (&selection_module);
+	if (timeline_lane_height (&selection) != puf_min_height () ||
+	    timeline_track_height (&selection) != 4 * puf_min_height () + 8 ||
+	    timeline_cube_size (&selection) != min (PUF_CUBE_SIZE, 4 * puf_min_height ()) ||
+	    timeline_plot_rows (&selection) != min (PUF_PLOT_ROWS, puf_min_height () - 2))
+	{
+		fputs ("FAIL PUF compact tracks scale cube and plot heights\n", out);
+		failures++;
+	}
+	settings.hoehe = 24;
+	timeline_apply_setup (&selection_module);
 	koors[2].koor[1].koor.x = 11;
 	koors[3].koor[1].koor.x = 12;
 	koors[2].koor[2].koor.x = 21;
@@ -909,6 +965,8 @@ int test_puf (FILE *out)
 	SHORT ref;
 	int i, failures = 0;
 
+	if (!(KIND & FULLER))
+	{ fputs ("FAIL PUF is missing the AES maximize element\n", out); failures++; }
 	failures += test_puf_timeline_selection (out);
 	failures += test_puf_timeline_setup (out);
 	module.status = &state;
@@ -918,6 +976,21 @@ int test_puf (FILE *out)
 	actual.setup = &setup;
 	state.header = &head;
 	state.max_events = 5;
+	{
+		MKINFO key = {0}; WORD title, item;
+		puf_menu = rs_trindex[PUF_MENU];
+		key.alt = TRUE; key.scan_code = 0x1f; key.kreturn = 0x1f00;
+		if (puf_menu[9].ob_head != MPUFSETUPS || puf_menu[MPUFSETUPS].ob_next != MPUFINFOANZEIG ||
+		    puf_menu[8].ob_tail != 17 || !is_menu_key (puf_menu, &key, &title, &item) ||
+		    title != MPUFINFO || item != MPUFSETUPS)
+		{ fputs ("FAIL PUF Info menu and Alt+S route to Setups\n", out); failures++; }
+		setup_dialog.opened = 1; capture_setup = TRUE;
+		window.module = &module;
+		handle_menu_mod (&window, MPUFINFO, MPUFSETUPS);
+		capture_setup = FALSE;
+		window.module = NULL;
+		if (setup_target != &setup_dialog) { fputs ("FAIL PUF Info > Setups opens dialog\n", out); failures++; }
+	}
 	msg.variable.variable = VAR_TRA_TEMPO;
 	msg.variable.value = 60;
 	message (&module, SET_VAR, &msg);
@@ -980,6 +1053,18 @@ int test_puf (FILE *out)
 	}
 
 	state.sync = TRUE;
+	output_variables[VAR_RECORD] = TRUE;
+	msg.variable.variable = VAR_PUF_PLAY;
+	msg.variable.value = FALSE;
+	message (&module, SET_VAR, &msg);
+	if (state.sync || state.record)
+	{ fputs ("FAIL PUF deactivation stops recording\n", out); failures++; }
+	msg.variable.value = TRUE;
+	message (&module, SET_VAR, &msg);
+	if (!state.sync || !state.record)
+	{ fputs ("FAIL PUF activation restores transport recording\n", out); failures++; }
+	output_variables[VAR_RECORD] = FALSE;
+	msg.posit.posit = 375;
 	message (&module, RTM_CONT, &msg);
 	if (state.posit != 375 || state.locator[0] != &events[2] || !state.play)
 	{

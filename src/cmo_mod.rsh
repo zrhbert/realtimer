@@ -1279,12 +1279,12 @@ static OBJECT rs_object[] =
          0,        9,       39, G_IBOX    ,   /* Object 8  */
   NONE, NORMAL, (LONG)0x00000000L,
   0x0000, 0x0301, 0x0050, 0x0017,
-        11, MCMOINFOANZEIG, MCMOINFOANZEIG, G_BOX     ,   /* Object 9  */
+        11, MCMOSETUPS, MCMOINFOANZEIG, G_BOX     ,   /* Object 9  */
   NONE, NORMAL, (LONG)0x00FF1100L,
-  0x0002, 0x0000, 0x0016, 0x0001,
+  0x0002, 0x0000, 0x0016, 0x0002,
          9,       -1,       -1, G_STRING  ,   /* Object 10 MCMOINFOANZEIG */
   NONE, NORMAL, (LONG)"  Info anzeigen... ^I ",
-  0x0000, 0x0000, 0x0016, 0x0001,
+  0x0000, 0x0001, 0x0016, 0x0001,
         16, MCMOMONO, MCMOOKTO, G_BOX     ,   /* Object 11  */
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0008, 0x0000, 0x000D, 0x0004,
@@ -1369,24 +1369,24 @@ static OBJECT rs_object[] =
         29,       -1,       -1, G_STRING  ,   /* Object 38 MCMOPRESOKTO */
   NONE, NORMAL, (LONG)"  Okto Preset   ",
   0x0000, 0x0008, 0x0010, 0x0001,
-         8, MCMOSETUPS, MCMOCHANNEL16, G_BOX     ,   /* Object 39  */
+         8, MCMOINNENRAUM, MCMOCHANNEL16, G_BOX     ,   /* Object 39  */
   NONE, NORMAL, (LONG)0x00FF1000L,
-  0x0023, 0x0000, 0x0014, 0x0005,
-  MCMOINNENRAUM,       -1,       -1, G_STRING  ,   /* Object 40 MCMOSETUPS */
+  0x0023, 0x0000, 0x0014, 0x0004,
+  MCMOINFOANZEIG,       -1,       -1, G_STRING  ,   /* Object 40 MCMOSETUPS */
   NONE, NORMAL, (LONG)"  Setups         \007S ",
-  0x0000, 0x0000, 0x0014, 0x0001,
+  0x0000, 0x0000, 0x0016, 0x0001,
   MCMOPERSPEKTIVE,       -1,       -1, G_STRING  ,   /* Object 41 MCMOINNENRAUM */
   NONE, NORMAL, (LONG)"  nur Innenraum  \007I ",
-  0x0000, 0x0001, 0x0014, 0x0001,
+  0x0000, 0x0000, 0x0014, 0x0001,
   MCMOCHANNEL15,       -1,       -1, G_STRING  ,   /* Object 42 MCMOPERSPEKTIVE */
   NONE, DISABLED, (LONG)"  Perspektive    \007P ",
-  0x0000, 0x0002, 0x0014, 0x0001,
+  0x0000, 0x0001, 0x0014, 0x0001,
   MCMOCHANNEL16,       -1,       -1, G_STRING  ,   /* Object 43 MCMOCHANNEL15 */
   NONE, NORMAL, (LONG)"  CM System 2    \0075 ",
-  0x0000, 0x0003, 0x0014, 0x0001,
+  0x0000, 0x0002, 0x0014, 0x0001,
         39,       -1,       -1, G_STRING  ,   /* Object 44 MCMOCHANNEL16 */
   LASTOB, NORMAL, (LONG)"  CM System 1    \0076 ",
-  0x0000, 0x0004, 0x0014, 0x0001,
+  0x0000, 0x0003, 0x0014, 0x0001,
   
   /******** Tree 1 CMO_HELP ****************************************************/
         -1,        1,       13, G_BOX     |0x4000,   /* Object 0  */
