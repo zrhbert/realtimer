@@ -16,6 +16,7 @@ int test_setup_positions (FILE *out);
 int test_saved_window_limit (FILE *out);
 int test_cmo (FILE *out);
 int test_dispobj (FILE *out);
+int test_frame (FILE *out);
 int test_menu (FILE *out);
 int test_help (FILE *out);
 int test_midikern (FILE *out);
@@ -43,6 +44,7 @@ int main (void)
 	failures += test_saved_window_limit (out);
 	failures += test_cmo (out);
 	failures += test_dispobj (out);
+	failures += test_frame (out);
 	/* test_dispobj initializes the shared 3D forms. */
 	failures += test_puf_timeline_render (out);
 	failures += test_menu (out);

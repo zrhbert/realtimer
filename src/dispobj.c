@@ -54,6 +54,23 @@ V 0.02
 
 #include "export.h"
 #include "dispobj.h"
+#include "frame.h"
+
+#ifndef v_pline
+#define v_pline frame_v_pline
+#endif
+#ifndef v_gtext
+#define v_gtext frame_v_gtext
+#endif
+#ifndef v_bar
+#define v_bar frame_v_bar
+#endif
+#ifndef vr_recfl
+#define vr_recfl frame_v_recfl
+#endif
+#ifndef v_pmarker
+#define v_pmarker frame_v_pmarker
+#endif
 
 /****** DEFINES **************************************************************/
 #define DMAXDOKOOR 2*MAXDOKOOR
@@ -68,6 +85,11 @@ LOCAL CONST LONG	persp 	 = 12L;		/* Perspektive */
 
 LOCAL POLYGON spaceform[NumSpaceForms][2];
 LOCAL WORD palette_handle = -1, palette_count, palette_cache[8];
+
+GLOBAL VOID InvalidSignalPalette (VOID)
+{
+	palette_handle = -1;
+}
 
 LOCAL WORD signal_color_index (WORD signal, WORD available)
 {
@@ -92,14 +114,14 @@ GLOBAL WORD signal_color (WORD signal)
 		{1000, 0, 0}, {0, 0, 1000}, {0, 750, 0}, {1000, 0, 1000},
 		{0, 1000, 1000}, {650, 0, 0}, {0, 0, 650}, {0, 650, 0}
 	};
-	WORD rgb[3], i, j, color, best, old, count;
+	WORD rgb[3], i, j, color, best, old, count, handle = frame_screen_handle ();
 	LONG distance, minimum, delta;
 	if (signal < 0) signal = 0;
 	signal %= 8;
 	if (colors <= 4) return signal_color_index (signal, colors);
-	if (palette_handle != vdi_handle || palette_count != colors)
+	if (palette_handle != handle || palette_count != colors)
 	{
-		palette_handle = vdi_handle;
+		palette_handle = handle;
 		palette_count = colors;
 		count = min (colors, 16);
 		for (i = 0; i < 8; i++)
@@ -108,7 +130,7 @@ GLOBAL WORD signal_color (WORD signal)
 			minimum = 3000001L;
 			for (j = 1; j < count; j++)
 			{
-				if (vq_color (vdi_handle, j, 0, rgb) < 0) continue;
+				if (vq_color (handle, j, 0, rgb) < 0) continue;
 				distance = 0;
 				for (old = 0; old < 3; old++)
 				{
@@ -130,6 +152,8 @@ LOCAL WORD space_color (DISPOBJP dispobj, WORD signal)
 	return signal > 0 ? signal_color (signal - 1) : BLACK;
 }
 
+LOCAL VOID DrawSpace (DISPOBJP dispobj);
+
 LOCAL BOOL space_changed (SPACESTATP status)
 {
 	WORD i;
@@ -142,6 +166,14 @@ LOCAL BOOL space_changed (SPACESTATP status)
 		else if (status->vol_line[i] && status->volume[i] != status->vol_alt[i])
 			return TRUE;
 	return FALSE;
+}
+
+GLOBAL BOOLEAN dispobj_scene_dirty (DISPOBJP dispobj)
+{
+	SPACESTATP status;
+	if (!dispobj || dispobj->draw != DrawSpace) return FALSE;
+	status = &dispobj->status->space;
+	return dispobj->new || (status->kneu && space_changed (status));
 }
 
 LOCAL VOID space_marker_at (WORD x, WORD y, WORD color)
@@ -2450,7 +2482,9 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 	STRING		s;	
 	
 	if (!new && !status->kneu) return;
-	if (colors > 2 && !new)
+	if (!new && (colors > 2 ||
+	    (frame_bitmap_window (dispobj->parent) && dispobj->parent &&
+	     (dispobj->parent->class == CLASS_A3D || dispobj->parent->class == CLASS_CMO))))
 	{
 		if (!space_changed (status)) return;
 		dispobj->new = new = TRUE;
@@ -2593,7 +2627,9 @@ LOCAL VOID FinishSpace (DISPOBJP dispobj)
 	WORD handle, x, y, w, h;
 	BOOLEAN visible = FALSE;
 
-	if (status->cmo && window && window->opened > 0 && (status->kneu || dispobj->new))
+	if (window && window->opened > 0 &&
+	    (window->class == CLASS_CMO || window->class == CLASS_A3D) &&
+	    (status->kneu || dispobj->new))
 	{
 		/* An occluded cube must retain the old XOR state and the full
 		   redraw request; it may become exposed without another MIDI event. */

@@ -5,6 +5,7 @@
 #define draw_dispobjs test_cmo_draw_dispobjs
 #define hide_mouse test_cmo_hide_mouse
 #define show_mouse test_cmo_show_mouse
+#define open_window test_cmo_open_window
 #include "../src/cmo.c"
 
 static STATUS states[2];
@@ -22,6 +23,13 @@ static WORD cmo_channels[2] = {14, 15}, cmo_ports[2] = {0, 0};
 static SHORT redraw_source;
 static int redraw_inject, redraw_injected, redraw_count, incremental_count;
 static int mouse_hidden, unprotected_draw;
+static WINDOWP instance_opened;
+
+BOOLEAN test_cmo_open_window (WINDOWP window)
+{
+	instance_opened = window;
+	return TRUE;
+}
 
 #if defined(__HAVE_68881__)
 static volatile WORD fpu_task_done;
@@ -308,6 +316,7 @@ VOID test_cmo_draw_dispobjs (WINDOWP window)
 {
 	WORD i;
 	incremental_count++;
+	test_cmo_hide_mouse ();
 	if (!mouse_hidden) unprotected_draw++;
 	for (i = 0; i < MAXINPUTS; i++) display_states[i].space.kneu = FALSE;
 	if (redraw_inject)
@@ -315,6 +324,7 @@ VOID test_cmo_draw_dispobjs (WINDOWP window)
 		redraw_inject = FALSE;
 		redraw_injected = send_note (redraw_source, typeKeyOn, 15, 0, 108, 100);
 	}
+	test_cmo_show_mouse ();
 }
 
 static int test_redraw_scheduling (FILE *out, SHORT source)
@@ -602,6 +612,12 @@ int test_cmo (FILE *out)
 	if (setups[0].midi_channel != 16 || setups[1].midi_channel != 15)
 	{
 		fputs ("FAIL CMO windows did not default to different systems\n", out);
+		failures++;
+	}
+	instance_opened = NULL;
+	if (!open_instance (&modules[1]) || instance_opened != &windows[1])
+	{
+		fputs ("FAIL saved CMO 2 opens CMO 1 instead of its own window\n", out);
 		failures++;
 	}
 

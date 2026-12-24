@@ -38,12 +38,14 @@ VOID test_a3d_show_mouse (VOID)
 
 VOID test_a3d_draw_dispobjs (WINDOWP window)
 {
+	test_a3d_hide_mouse ();
 	if (!mouse_hidden) unprotected_draw++;
 	if (inject_update)
 	{
 		inject_update = FALSE;
 		apply (&module, NULL);
 	}
+	test_a3d_show_mouse ();
 }
 
 static BOOL tree_contains (OBJECT *tree, WORD parent, WORD wanted)

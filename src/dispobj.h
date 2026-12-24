@@ -344,6 +344,8 @@ typedef struct dispobj
 GLOBAL DISPOBJP CreateTextDispobj (struct window *parent, WORD type, WORD mode, RECT *area, UWORD var, STRING text);
 GLOBAL DISPOBJP CreateSignalTextDispobj (struct window *parent, WORD signal, RECT *area);
 GLOBAL WORD signal_color (WORD signal);
+GLOBAL VOID InvalidSignalPalette (VOID);
+GLOBAL BOOLEAN dispobj_scene_dirty (DISPOBJP dispobj);
 GLOBAL BOOL     SetTextDispobjValue (DISPOBJP dispobj, LONG value);
 GLOBAL VOID     TextCellSize      (WORD *cell_w, WORD *cell_h);
 GLOBAL VOID     InvalidVdiTextState (VOID);

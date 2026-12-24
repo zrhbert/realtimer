@@ -726,6 +726,7 @@ static int test_cmo_covered_redraw (FILE *out)
 	object.work = work;
 	window.opened = 1;
 	window.scroll = work;
+	window.class = CLASS_CMO;
 	state.space.cmo = TRUE;
 	state.space.position[0].x = 25;
 	state.space.volume[0] = 80;
@@ -755,6 +756,26 @@ static int test_cmo_covered_redraw (FILE *out)
 	if (object.new || state.space.kneu)
 	{
 		fputs ("FAIL unchanged covered CMO cube keeps requesting redraws\n", out);
+		failures++;
+	}
+	test_space_rects = FALSE;
+	window.class = CLASS_A3D;
+	state.space.cmo = FALSE;
+	state.space.position[0].x = 30;
+	state.space.kneu = TRUE;
+	test_space_rects = TRUE;
+	test_visible_space.x = 200;
+	FinishSpace (&object);
+	if (!object.new || !state.space.kneu || state.space.pos_alt[0].x != 25)
+	{
+		fputs ("FAIL covered A3D scene loses its old position or redraw request\n", out);
+		failures++;
+	}
+	test_visible_space = work;
+	FinishSpace (&object);
+	if (object.new || state.space.kneu || state.space.pos_alt[0].x != 30)
+	{
+		fputs ("FAIL exposed A3D scene does not redraw the latest position\n", out);
 		failures++;
 	}
 	test_space_rects = FALSE;

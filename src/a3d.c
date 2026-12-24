@@ -754,9 +754,7 @@ PRIVATE VOID wi_timer_mod (WINDOWP window)
 			redraw_window (wind_update, Maus, Menuezeile, alle Hooks)
 			ist dafuer unnoetig. */
 	{
-		hide_mouse ();
 		draw_dispobjs (window);
-		show_mouse ();
 	}
 } /* wi_timer_mod */
 

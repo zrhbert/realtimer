@@ -97,6 +97,14 @@ V 1.00, 17.04.93
 
 #include "export.h"
 #include "puf.h"
+#include "frame.h"
+
+#ifndef v_pline
+#define v_pline frame_v_pline
+#endif
+#ifndef v_gtext
+#define v_gtext frame_v_gtext
+#endif
 
 #if XRSC_CREATE
 #include "puf_mod.rsh"
@@ -2257,6 +2265,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 	LONG max_left = window->doc.w - window->scroll.w;
 	LONG left = window->doc.x;
 	RECT area;
+	BOOLEAN mouse = FALSE;
 
 	status->timeline_render_pos = current;
 	status->timeline_render_value_pos = timeline_value_index (status);
@@ -2278,7 +2287,6 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 		body.y += PUF_HEADER_HEIGHT;
 		body.h -= PUF_HEADER_HEIGHT;
 		body.w = PUF_FIXED_WIDTH < body.w ? PUF_FIXED_WIDTH : body.w;
-		if (window->opened > 0) hide_mouse ();
 		for (row = 0; row < MAXSIGNALS; row++)
 		{
 			KOOR_SINGLE *old = &status->timeline_last_values.koor[row];
@@ -2303,6 +2311,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 			{
 				if (!timeline_lane_visible (status, lane) ||
 				    timeline_value (old, lane) == timeline_value (new, lane)) continue;
+				if (!mouse && window->opened > 0) { hide_mouse (); mouse = TRUE; }
 				area.x = window->scroll.x + 54 + 2 * gl_wchar;
 				area.y = (WORD)(top + 4 + lane * timeline_lane_height (status));
 				area.x -= 1;
@@ -2343,6 +2352,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 			}
 			else if (current != status->timeline_last_pos)
 			{
+				if (!mouse && window->opened > 0) { hide_mouse (); mouse = TRUE; }
 				if (status->timeline_cursor_valid)
 					timeline_cursor (window, status, status->timeline_cursor_drawn, NULL);
 				timeline_cursor (window, status, current, NULL);
@@ -2350,7 +2360,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 				status->timeline_cursor_valid = TRUE;
 			}
 		}
-		if (window->opened > 0) show_mouse ();
+		if (mouse) show_mouse ();
 	}
 	status->timeline_last_pos = current;
 	status->timeline_last_values = status->timeline_render_values;

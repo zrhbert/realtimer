@@ -145,6 +145,7 @@ PRIVATE WORD ComputeNumDO (WINDOWP window);
 PRIVATE VOID ComputeWorkDO (WINDOWP window, WORD obj_num, RECT *work);
 PRIVATE VOID create_displayobs (WINDOWP window);
 PRIVATE VOID init_standard (RTMCLASSP module, WORD instance);
+PRIVATE BOOLEAN open_instance (RTMCLASSP module);
 
 /* MidiShare Funktionen */
 MSH_RCVALARM_PROTO (receive_evts_cmo);
@@ -960,10 +961,8 @@ PRIVATE VOID wi_timer_mod (WINDOWP window)
 		redraw_window(window, &window->scroll);
 	else if (window->opened <= 0 || cmo_pending (Module(window)))
 	{
-		hide_mouse ();
 		wi_start_mod (window);
 		draw_dispobjs (window);
-		show_mouse ();
 	}
 } /* wi_timer_mod */
 
@@ -1201,6 +1200,13 @@ PUBLIC BOOLEAN open_mod (WORD icon)
 	return (ok);
 } /* open_mod */
 
+PRIVATE BOOLEAN open_instance (RTMCLASSP module)
+{
+	if (!module || !module->window) return FALSE;
+	if (module->window->opened > 0) { top_window (module->window); return TRUE; }
+	return open_window (module->window);
+}
+
 /*****************************************************************************/
 /* Info des Objekts                                                          */
 /*****************************************************************************/
@@ -1285,6 +1291,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		
 		module->crt					= crt_mod;
 		module->open				= open_mod;
+		module->open_instance		= open_instance;
 		module->info				= info_mod;
 		module->init				= init_cmo;
 		module->term				= term_mod;

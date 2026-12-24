@@ -1369,8 +1369,8 @@ GLOBAL VOID wi_snap_obj (WINDOWP window, RECT *new, WORD mode)
 	
 	wbox   = window->xfac;
 	hbox   = window->yfac;
-	/* Allways snap the size to object format */
-	if (window->object) 
+	/* Only resizing uses resource dimensions; moving must retain the AES border. */
+	if (window->object && (mode & SIZED))
 	{
 		/*
 		r.w = min(window->object->ob_width, desk.w - 2*gl_wbox);
@@ -1957,7 +1957,8 @@ GLOBAL BOOLEAN open_module_windows (VOID)
 			{
 				if (saved > MAX_GEMWIND && module->class_number == CLASS_GMI)
 				{ module->start_open = FALSE; ok = FALSE; continue; }
-				if (gem_window_count () >= MAX_GEMWIND || !module->open (module->icon_number) ||
+				if (gem_window_count () >= MAX_GEMWIND ||
+				    !(module->open_instance ? module->open_instance (module) : module->open (module->icon_number)) ||
 				    (module->window && (module->window->opened <= 0 || module->window->handle == NO_HANDLE)))
 				{
 					module->start_open = FALSE;

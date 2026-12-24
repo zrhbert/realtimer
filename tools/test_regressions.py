@@ -11,6 +11,7 @@ import tempfile
 import time
 
 import hatari_control as hc
+from nvdi import install as install_nvdi
 
 
 def main():
@@ -21,6 +22,7 @@ def main():
     parser.add_argument("--tos", help="TOS image")
     parser.add_argument("--machine", choices=["st", "tt"], default="st")
     parser.add_argument("--color", action="store_true", help="use colour instead of monochrome")
+    parser.add_argument("--nvdi", metavar="DIR", help="install a local NVDI package and its matching screen driver")
     parser.add_argument("--timeout", type=int, default=30)
     options = parser.parse_args()
 
@@ -37,6 +39,8 @@ def main():
         result = root / "RESULT.TXT"
         log = root / "hatari.log"
         shutil.copyfile(options.prg, program)
+        if options.nvdi:
+            install_nvdi(root, options.nvdi, options.machine, options.color)
         machine_opts = ("--machine tt --cpulevel 3 --cpuclock 32 --fpu 68882"
                         if options.machine == "tt"
                         else "--machine st --cpulevel 0 --cpuclock 8 --tos-res high")

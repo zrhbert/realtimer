@@ -27,6 +27,7 @@ GLOBAL WORD hndl_alert _((WORD alert_id));    /* prototype from dialog.h, which 
 #include "export.h"
 #include "errors.h"
 #include "global.h"
+#include "frame.h"
 
 
 /****** DEFINES **************************************************************/
@@ -1610,7 +1611,7 @@ GLOBAL VOID set_clip (BOOLEAN clipflag, CONST RECT *size)
   else
     xywh2array (0 ,0 ,0 ,0, xy);        /* Nichts zeichnen */
 
-  vs_clip (vdi_handle, clipflag, xy);   /* Setze Rechteckausschnitt */
+  frame_clip (vdi_handle, clipflag, xy);   /* Setze Rechteckausschnitt */
 } /* set_clip */
 
 /*****************************************************************************/

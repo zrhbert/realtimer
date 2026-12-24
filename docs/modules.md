@@ -20,9 +20,10 @@ PUF stores and edits movement on a timeline. It can record and play positions,
 volume and speed. The timeline uses a nominal 125 ms sample grid; TRA tempo
 scales playback time, not stored positions. The setup dialog changes the
 visible rows, zoom and recording options. The PUF and BIG synchronization
-controls are in TRA.
+controls are in TRA. PUF records the MAN chain, not ED4's cue output; see
+[PUFED4](#pufed4).
 
-Related: [TRA](#tra), [MAN](#man), [ED4](#ed4).
+Related: [TRA](#tra), [MAN](#man), [ED4](#ed4), [PUFED4](#pufed4).
 
 ## MAN - Module manager
 
@@ -113,8 +114,9 @@ applied values. The closer asks before discarding edits. The editor shows
 cue, entry and exit times, speed, volume, CMI inputs/offsets and MIDI
 key/channel/velocity/port. Minus/plus, First/Last and the ID field navigate;
 Store copies values to the indicated ID and Recall copies from it.
+ED4 runs beside PUF rather than feeding it; see [PUFED4](#pufed4).
 
-Related: [EC4](#ec4), [PUF](#puf), [CMI](#cmi).
+Related: [EC4](#ec4), [PUF](#puf), [CMI](#cmi), [PUFED4](#pufed4).
 
 ## EC4 - Cue list
 
@@ -123,6 +125,28 @@ to open the shared ED4 editor. The current editor cue is highlighted. EC4
 is a view of ED4's cue data, not a separate sequencer.
 
 Related: [ED4](#ed4), [TRA](#tra).
+
+## PUFED4 - PUF and ED4 together
+
+PUF and ED4 are parallel timelines. Neither feeds the other: ED4 does not
+write into PUF's buffer, and PUF does not read ED4's cue list. Both follow
+TRA's transport and record switch, and both start their own playback task
+when PUF Play is synchronized to TRA.
+
+Recording: PUF stores the result of the MAN chain (enabled input, calc,
+control and output modules) at each 125 ms step. ED4 is not a MAN input,
+so its cue objects are not recorded into PUF. ED4 only notes the record
+state, for example in its display. To capture an ED4 movement in PUF, ED4
+would have to be made a MAN input module.
+
+Playback: PUF replays its buffer; ED4 computes its active sound objects
+from the cue list at the transport position. Both send MIDI through the
+CMI port/channel settings and both update the shared PUF position and
+volume variables read by KOO and A3D. There is no merge or priority
+step: if both drive the same local signal or CMI input, the most recent
+update wins. Assign ED4 cues to separate CMI inputs to keep them apart.
+
+Related: [PUF](#puf), [ED4](#ed4), [MAN](#man), [TRA](#tra), [CMI](#cmi).
 
 ## MAA - Atari mouse
 

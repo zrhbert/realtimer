@@ -77,6 +77,7 @@ SRCS = \
 	src/resource.c \
 	src/windows.c \
 	src/lists.c \
+	src/frame.c \
 	src/xrsrc.c
 
 RTM_BASE_SRCS = \
@@ -154,7 +155,7 @@ test-color:
 	python3 tools/test_regressions.py build/regtest.prg --machine tt --color --timeout 240
 
 TEST_SRCS = tests/main.c tests/global.c tests/var.c tests/puf.c tests/tra.c tests/a3d.c tests/cmi.c tests/lfo.c tests/mtr.c tests/objects.c tests/ed4.c tests/ec4.c \
-	tests/cmo.c tests/dispobj.c tests/menu.c tests/help.c tests/midikern.c
+	tests/cmo.c tests/dispobj.c tests/frame.c tests/menu.c tests/help.c tests/midikern.c
 TEST_OBJS = $(patsubst tests/%.c,$(BUILD_DIR)/test-%.o,$(TEST_SRCS))
 TEST_APP_OBJS = $(filter-out $(BUILD_DIR)/gemain.o $(BUILD_DIR)/global.o $(BUILD_DIR)/var.o \
 	$(BUILD_DIR)/puf.o $(BUILD_DIR)/tra.o $(BUILD_DIR)/a3d.o $(BUILD_DIR)/cmi.o $(BUILD_DIR)/lfo.o $(BUILD_DIR)/mtr.o $(BUILD_DIR)/menu.o \

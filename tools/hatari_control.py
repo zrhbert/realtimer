@@ -12,6 +12,7 @@ Typical uses
     tools/hatari_control.py -c "wait 20; screenshot start; key F8; wait 2; screenshot koo; quit"
     tools/hatari_control.py --machine tt --color
     tools/hatari_control.py --machine tt --vdi-width 896 --vdi-height 672 --vdi-planes 4
+    tools/hatari_control.py --machine tt --nvdi --vdi-width 800 --vdi-height 600 --vdi-planes 4
 
 Commands (interactive, --script file or -c; '#' starts a comment)
     wait SECONDS            pause the script (emulation keeps running)
@@ -44,6 +45,7 @@ import sys
 import time
 
 import ehypview
+import nvdi
 
 # --------------------------------------------------------------------------
 # Defaults, mirroring .vscode/launch.json and tasks.json
@@ -229,6 +231,10 @@ class Session:
         return ["-c", path, "--midi", "on"]
 
     def start(self):
+        if self.args.prg:
+            program = os.path.join(WORKSPACE, self.args.prg)
+            if not os.path.isfile(program):
+                sys.exit("Atari program not found: %s (check --prg; run make to build it)" % program)
         os.makedirs(self.shots, exist_ok=True)
         os.makedirs(os.path.dirname(self.log_path) or ".", exist_ok=True)
         if os.path.exists(self.sock_path):
@@ -250,6 +256,11 @@ class Session:
                      % (self.args.connect_timeout, self.log_path))
         finally:
             server.close()
+        time.sleep(0.2)
+        if not self.alive():
+            self.report_log(tail=20)
+            sys.exit("Hatari exited before startup (code %s; see %s)" %
+                     (self.hatari.returncode, self.log_path))
         print("Hatari connected (pid %d); log: %s; screenshots: %s"
               % (self.hatari.pid, self.log_path, self.shots))
 
@@ -454,6 +465,10 @@ def main():
     ap.add_argument("--no-fast", dest="fast", action="store_false", help="run at normal speed")
     ap.add_argument("--debugger", action="store_true", help="also parse the SDK's db.ini (breakpoint at TEXT)")
     ap.add_argument("--hatari-opts", help="extra Hatari command line options, quoted as one string")
+    ap.add_argument("--nvdi", nargs="?", const=True, metavar="DIR",
+                    help="install NVDI in an isolated GEMDOS drive (default: local NVDI 4.11 package)")
+    ap.add_argument("--nvdi-drive", metavar="DIR",
+                    help="persistent NVDI GEMDOS drive (default: build/hatari-nvdi)")
     ap.add_argument("--ehypview", nargs="?", const=True, metavar="DIR",
                     help="install EHypView into the workspace GEMDOS drive; optional checkout/release directory")
     ap.add_argument("--ehypview-accessory", action="store_true", default=True,
@@ -478,6 +493,24 @@ def main():
         vdi_args(args)
     except ValueError as error:
         ap.error(str(error))
+    if args.nvdi:
+        drive = args.nvdi_drive or os.path.join(WORKSPACE, "build", "hatari-nvdi")
+        color = args.vdi_planes != 1 if args.vdi_planes is not None else (
+            args.color or args.vdi or args.vdi_width is not None or args.vdi_height is not None)
+        try:
+            drive, program = nvdi.prepare(WORKSPACE, drive, args.prg, args.nvdi, args.machine, color)
+        except (OSError, ValueError) as error:
+            ap.error(str(error))
+        args.prg = str(program)
+        raw = shlex.split(args.hatari_opts) if args.hatari_opts else []
+        if "--harddrive" not in raw:
+            raw += ["--harddrive", str(drive)]
+        if "--gemdos-drive" not in raw:
+            raw += ["--gemdos-drive", "C"]
+        if "--scsi" not in raw:
+            raw += ["--scsi", "0=none"]
+        args.hatari_opts = " ".join(shlex.quote(value) for value in raw)
+        print("NVDI GEMDOS drive:", drive)
     if args.ehypview:
         viewer = ehypview.install(WORKSPACE, None if args.ehypview is True else args.ehypview,
                                   args.ehypview_accessory)

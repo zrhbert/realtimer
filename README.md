@@ -25,6 +25,15 @@ The
 plain [ST-Guide source](HELP/REALTIM5.STG) is generated alongside the binary.
 Regenerate both with `python3 tools/build_help.py`; check them with `make help-docs`.
 
+## Flicker-free displays
+
+A3D, CMO and PUF use an EdDI bitmap when available, otherwise a probed
+logical-screen buffer on native TT video, and fall back to direct drawing.
+To force a method, put `A`, `B` or `C` in `FRAME.CFG` beside the program
+(or set `RTM_FRAME` if the host supplies an environment). The file is
+ignored by Git. `A` requires EdDI; `B` requires native TT video and a
+successful redirection probe. Unavailable methods fall back to `C`.
+
 ## Modules
 
 | Module | Basic function |

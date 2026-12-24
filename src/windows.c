@@ -39,9 +39,14 @@
 #include "realtspc.h"			/* for objects.h */
 #include "objects.h"		/* for save_info_obj */
 #include "dispobj.h"
+#include "frame.h"
 
 #include "export.h"
 #include "windows.h"
+
+#ifndef vr_recfl
+#define vr_recfl frame_v_recfl
+#endif
 
 /****** DEFINES **************************************************************/
 
@@ -595,6 +600,7 @@ GLOBAL VOID delete_window (WINDOWP window)
       } /* while */
 
       setup_dialog_free (window);
+      frame_close (window);
 		/* Liste der Display-Objekte durchgehen und delete aufrufen */
 		header = window->dispobjs;
 		element = list_next(header);
@@ -819,6 +825,7 @@ GLOBAL VOID close_window (WINDOWP window)
 
         if (window->opened == 0)                    /* Fenster ganz schließen */
         {
+          frame_close (window);
           window->handle  = NO_HANDLE;              /* Kein Handle mehr verfügbar */
           window->flags  &= ~ (WI_ONTOP | WI_FIRSTDRW); /* Fenster ist nicht mehr oben */
 
@@ -1007,6 +1014,7 @@ GLOBAL VOID draw_dispobjs (WINDOWP window)
   RECT    r1, r2;
 	LIST_P	header, element;
 	DISPOBJP	dispobj;
+	BOOLEAN framed, changed;
 
   if ((window != NULL) && (window->opened > 0))
   {
@@ -1020,6 +1028,10 @@ GLOBAL VOID draw_dispobjs (WINDOWP window)
 		} /* while */
 
     r2 = window->scroll;
+    changed = frame_display_dirty (window, &r2);
+    if (!changed) return;
+    if (!frame_bitmap_window (window)) hide_mouse ();
+    framed = frame_begin (window, &r2);
     wh = window->handle;
     wind_get (wh, WF_FIRSTXYWH, &r1.x, &r1.y, &r1.w, &r1.h);
 
@@ -1039,12 +1051,14 @@ GLOBAL VOID draw_dispobjs (WINDOWP window)
       wind_get (wh, WF_NEXTXYWH, &r1.x, &r1.y, &r1.w, &r1.h);
     } /* while */
 
+		if (framed) frame_end (window, &r2);
 		element = list_next(header);
 		while (element != header) {
 			dispobj = (DISPOBJP) element->key;
 			if (dispobj->finished) (*dispobj->finished) (dispobj);
 			element = list_next(element);
 		} /* while */
+		if (!frame_bitmap_window (window)) show_mouse ();
   } /* if */
 } /* draw_dispobjs */
 
@@ -1124,11 +1138,12 @@ GLOBAL VOID redraw_window (WINDOWP window, CONST RECT *area)
   BOOLEAN cursor;
 	LIST_P	header, element;
 	DISPOBJP	dispobj;
+	BOOLEAN framed = FALSE, replay, bitmap = frame_bitmap_window (window);
 
   if ((window != NULL) && (window->opened > 0))
   {
     wind_update (BEG_UPDATE);           /* Benutzer darf nicht mehr agieren */
-    hide_mouse ();                      /* Maus verstecken, da etwas gezeichnet wird */
+    if (!bitmap) hide_mouse ();
 
     cursor = FALSE;
 
@@ -1154,15 +1169,28 @@ GLOBAL VOID redraw_window (WINDOWP window, CONST RECT *area)
 		} /* while */
 
     set_clip (TRUE, area);              /* Setze clipping */
-    draw_mbar (window);                 /* Zeichne Menüzeile */
+    if (bitmap && window->menu)
+    {
+      RECT menu = window->work;
+      menu.h = gl_hattr;
+      if (rc_intersect (area, &menu))
+      {
+        hide_mouse ();
+        draw_mbar (window);
+        show_mouse ();
+      }
+    }
+    else draw_mbar (window);
 
     r2 = *area;                         /* Schnitt-Rechteck */
+    replay = frame_replay (window, &r2);
+    if (!replay) framed = frame_begin (window, &r2);
 
     wh = window->handle;
     wind_get (wh, WF_FIRSTXYWH, &r1.x, &r1.y, &r1.w, &r1.h);
                                         /* Hole erstes Rechteck der Rechteckliste */
 
-    while ((r1.w != 0) && (r1.h != 0))  /* Breite und Höhe noch nicht null */
+    while (!replay && (r1.w != 0) && (r1.h != 0))  /* Breite und Höhe noch nicht null */
     {
       if (rc_intersect (&r2, &r1))      /* Schneide Rechtecke */
       {	
@@ -1172,6 +1200,7 @@ GLOBAL VOID redraw_window (WINDOWP window, CONST RECT *area)
 
       wind_get (wh, WF_NEXTXYWH, &r1.x, &r1.y, &r1.w, &r1.h);
     } /* while */                       /* Hole nächstes Rechteck */
+    if (framed) frame_end (window, &r2);
 
 	 /* Neue Status-Informationen festlegen etc., BD */
 	 if (window->finished)	window->finished (window);
@@ -1188,7 +1217,7 @@ GLOBAL VOID redraw_window (WINDOWP window, CONST RECT *area)
 
     window->flags |= WI_FIRSTDRW;       /* Fenster wurde erstes Mal gezeichnet */
 
-    show_mouse ();                      /* Zeige Maus wieder */
+    if (!bitmap) show_mouse ();
     wind_update (END_UPDATE);           /* Benutzer darf wieder agieren */
   } /* if */
 } /* redraw_window */
@@ -3831,6 +3860,7 @@ GLOBAL BOOLEAN init_windows (WORD err_nowindow, WORD max_reswind, WORD class_hel
 
   max_windows = max_reswind;
   ok          = (max_windows > 0);
+  frame_init ();
 
   if (ok)
   {
@@ -3850,6 +3880,7 @@ GLOBAL BOOLEAN term_windows (VOID)
 
 {
   close_all (TRUE, TRUE);                  /* Schließe und lösche alle Fenster */
+  frame_term ();
 
   if (windrec != NULL) mem_free (windrec); /* Speicher freigeben */
   if (windows != NULL) mem_free (windows); /* Speicher freigeben */

@@ -6,7 +6,12 @@
 #define daktstatus test_setup_daktstatus
 #define set_daktstat test_setup_set_daktstat
 #define close_daktstat test_setup_close_daktstat
+#include "../src/import.h"
+static WORD test_setup_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h);
+#undef wind_get
+#define wind_get(a,b,c,d,e,f) test_setup_wind_get(a,b,c,d,e,f)
 #include "../src/objects.c"
+#undef wind_get
 #undef draw_object
 #undef redraw_window
 #undef get_border
@@ -49,12 +54,28 @@ static char action_text[16] = "1";
 static char setup_alert_text[128];
 static SETUP *action_edited;
 static WORD opened_modules, opened_gmi;
+static WORD instance_opened;
+static BOOLEAN setup_rects;
+static RECT setup_rect;
+
+static WORD test_setup_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h)
+{
+	if (!setup_rects) return mt_wind_get (handle, field, x, y, w, h, aes_global);
+	*x = setup_rect.x; *y = setup_rect.y; *w = setup_rect.w; *h = setup_rect.h;
+	return 1;
+}
 
 static BOOLEAN test_open_module (WORD icon)
 {
 	opened_modules++;
 	if (icon == CLASS_GMI) opened_gmi++;
 	return TRUE;
+}
+
+static BOOLEAN test_open_instance (RTMCLASSP module)
+{
+	instance_opened++;
+	return test_open_module (module->icon_number);
 }
 
 VOID test_setup_daktstatus (const BYTE *title, const BYTE *text) {}
@@ -652,6 +673,22 @@ int test_saved_window_limit (FILE *out)
 	EDIT edit = {0};
 	WINDOW fake = {0};
 	int failures = 0;
+	{
+		OBJECT tree[1] = {0};
+		WINDOW target = {0};
+		RECT moved = {28, 56, 112, 232};
+		tree[ROOT].ob_width = 96; tree[ROOT].ob_height = 216;
+		target.object = tree; target.handle = 42; target.xfac = 8; target.yfac = 16;
+		setup_rects = TRUE;
+		setup_rect.x = 20; setup_rect.y = 40; setup_rect.w = 112; setup_rect.h = 232;
+		wi_snap_obj (&target, &moved, MOVED);
+		setup_rects = FALSE;
+		if (moved.w != 112 || moved.h != 232)
+		{
+			fputs ("FAIL moving GEN-Mini replaces AES border dimensions with resource dimensions\n", out);
+			failures++;
+		}
+	}
 	file = fopen ("WINSTATE.INF", "w");
 	if (file)
 	{
@@ -702,6 +739,25 @@ int test_saved_window_limit (FILE *out)
 	{
 		fputs ("FAIL an invalid opened handle is cleared for a saved window\n", out);
 		failures++;
+	}
+	{
+		RTMCLASS instances[2] = {0};
+		RTMCLASSP saved[2] = {&instances[0], &instances[1]};
+		instances[0].start_open = FALSE;
+		instances[1].start_open = TRUE;
+		instances[1].class_number = CLASS_CMO;
+		instances[1].icon_number = CLASS_CMO;
+		instances[1].open = test_open_module;
+		instances[1].open_instance = test_open_instance;
+		rtmmodules = saved; max_rtmmodules = 2;
+		opened_modules = 0;
+		instance_opened = 0;
+		if (!open_module_windows () || opened_modules != 1 || instance_opened != 1 || instances[0].start_open)
+		{
+			fputs ("FAIL saved CMO instance did not use its own open callback\n", out);
+			failures++;
+		}
+		rtmmodules = pointers; max_rtmmodules = 9;
 	}
 	strcpy (modules[0].info_name, "WINSTATE.INF");
 	strcpy (modules[0].file_name, "C:\\SETUPS\\DEFAULT.A3D");

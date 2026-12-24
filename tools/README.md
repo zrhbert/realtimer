@@ -1,5 +1,38 @@
 # tools
 
+## Off-screen frame debugging
+
+Realtimer selects EdDI bitmap drawing (`A`), native TT logical-screen
+redirection (`B`), or direct drawing (`C`). Put a single `A`, `B` or `C` in
+`FRAME.CFG` next to the guest program to force a method; unsupported methods
+fall back to `C`. The regression suite prints the selected method, VDI
+dimensions/plane count, machine, native mode and probe result. The native
+screen probe is disabled on ST, MiNT and MagiC and when VDI geometry differs
+from TT hardware. NVDI 4.11 is available locally: pass `--nvdi DIR` to
+`tools/test_regressions.py` with a directory containing `AUTO/NVDI.PRG`,
+`ASSIGN.SYS`, `NVDI.INF` and `GEMSYS` drivers. The helper copies the matching
+`NVDIDRV4.SYS` (colour) or `NVDIDRVH.SYS` (TT mono) as `SCREEN.SYS` because
+the supplied `ASSIGN.SYS` references that name. It also copies the off-screen
+`OFF*.NOD` drivers and fonts. Use `--tos /path/to/tos306us.img` to test TOS
+3.06. NVDI 4.11 R7 was verified in TT colour and mono (EdDI method A);
+plain EmuTOS 1.4 and TOS 3.06 select method B on native TT video. The
+local xVDI archive targets the ATW800 card and is not installed for native TT.
+Saved CMO instances open their exact window: CMO 1 uses system 1 and CMO 2
+uses system 2. The manual Alt+Y shortcut still opens the next closed instance.
+
+For interactive Hatari, use `--nvdi` to install the local package in an
+isolated GEMDOS drive and start Realtimer there:
+
+```sh
+tools/hatari_control.py --machine tt --nvdi --vdi-width 800 --vdi-height 600 --vdi-planes 4
+```
+
+This selects 800x600/16 colours and detaches the saved SCSI disk to avoid
+WDIALOG conflicts. The default drive is `build/hatari-nvdi`; it is ignored
+by Git and retains setup changes between runs. `--nvdi DIR` selects another
+package; `--nvdi-drive DIR` selects another drive. Without extended VDI,
+`--nvdi` uses native TT monochrome unless `--color` is given.
+
 ## ShirazMCP — Hatari debugging in VS Code
 
 The workspace's `.mcp.json` registers ShirazMCP for Copilot sessions in VS

@@ -113,6 +113,7 @@ typedef struct window
   VOID 	 *module;								/* Modulzeiger für RTM-Module */
   VOID    *setup_baseline;                       /* Editable setup field snapshot */
   LIST_P	 dispobjs;								/* Eine Liste von Display-Objekten */
+  VOID    *frame;                               /* Off-screen scene cache */
   VOID    (*updt_menu) _((WINDOWP window));             /* Menü auf neuen Stand bringen */
   VOID    (*hndl_menu) _((WINDOWP window, WORD title, WORD item)); /* Menü-Handler */
   BOOLEAN (*test)      _((WINDOWP window, WORD action));/* Test vor einer Aktion */

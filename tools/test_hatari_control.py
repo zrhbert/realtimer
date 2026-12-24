@@ -4,6 +4,7 @@ import unittest
 
 import hatari_control
 import ehypview
+import nvdi
 import tempfile
 from pathlib import Path
 
@@ -59,6 +60,37 @@ class VdiOptions(unittest.TestCase):
             self.assertEqual((root / "ST-GUIDE.ACC").read_bytes(),
                              ehypview.files()["ehypview.acc"].read_bytes())
             self.assertTrue((root / "EHYPVIEW" / "EHYPVIEW.PRG").is_file())
+
+    def test_missing_program_is_reported_before_launch(self):
+        with self.assertRaisesRegex(SystemExit, "Atari program not found: .*missing.prg"):
+            hatari_control.Session(self.args(prg="missing.prg")).start()
+
+    def test_nvdi_drive_preserves_setups_and_rewrites_program(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "workspace"
+            source = Path(tmp) / "nvdi"
+            drive = Path(tmp) / "drive"
+            (workspace / "SETUPS").mkdir(parents=True)
+            (workspace / "INFOS").mkdir()
+            (workspace / "HELP").mkdir()
+            (source / "AUTO").mkdir(parents=True)
+            (source / "GEMSYS").mkdir()
+            (source / "ASSIGN.SYS").write_text("PATH = C:\\GEMSYS\\\n01p SCREEN.SYS\n")
+            (source / "AUTO" / "NVDI.PRG").write_bytes(b"nvdi")
+            (source / "GEMSYS" / "NVDIDRV4.SYS").write_bytes(b"screen")
+            (workspace / "realtim5.prg").write_bytes(b"old")
+            (workspace / "realtim5.rsc").write_bytes(b"resource")
+            (workspace / "SETUPS" / "DEFAULT.PUF").write_bytes(b"setup")
+            (workspace / "INFOS" / "PUF_1.INF").write_bytes(b"G:\\SETUPS\\DEFAULT.PUF\n")
+            nvdi.prepare(workspace, drive, "realtim5.prg", source, "tt", True)
+            self.assertEqual((drive / "REALTIM5.PRG").read_bytes(), b"old")
+            self.assertEqual((drive / "REALTIM5.RSC").read_bytes(), b"resource")
+            self.assertEqual((drive / "INFOS" / "PUF_1.INF").read_bytes(), b"C:\\SETUPS\\DEFAULT.PUF\n")
+            (workspace / "realtim5.prg").write_bytes(b"new")
+            (drive / "SETUPS" / "DEFAULT.PUF").write_bytes(b"changed")
+            nvdi.prepare(workspace, drive, "realtim5.prg", source, "tt", True)
+            self.assertEqual((drive / "REALTIM5.PRG").read_bytes(), b"new")
+            self.assertEqual((drive / "SETUPS" / "DEFAULT.PUF").read_bytes(), b"changed")
 
 
 if __name__ == "__main__":

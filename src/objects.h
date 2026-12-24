@@ -97,6 +97,7 @@ typedef struct rtmclass
 	
 	struct window*	(* crt)	_((OBJECT *obj, OBJECT *menu, WORD icon));
 	BOOLEAN	(* open) 		_((WORD icon));
+	BOOLEAN	(* open_instance) _((RTMCLASSP module));
 	BOOLEAN	(* info) 		_((struct window* window, WORD icon));
 	BOOLEAN 	(* icons)		_((WORD src_obj, WORD dest_obj));
 	
