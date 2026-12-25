@@ -45,6 +45,12 @@
 #include "export.h"
 #include "windows.h"
 
+#ifndef vsf_color
+#define vsf_color frame_vsf_color
+#endif
+#ifndef vswr_mode
+#define vswr_mode frame_vswr_mode
+#endif
 #ifndef vr_recfl
 #define vr_recfl frame_v_recfl
 #endif

@@ -21,6 +21,8 @@ GLOBAL VOID frame_close (WINDOWP window);
 GLOBAL VOID frame_clip (WORD handle, BOOLEAN flag, WORD xy[4]);
 GLOBAL VOID frame_v_pline (WORD handle, WORD count, WORD *xy);
 GLOBAL VOID frame_v_gtext (WORD handle, WORD x, WORD y, const char *text);
+GLOBAL VOID frame_vsf_color (WORD handle, WORD color);
+GLOBAL VOID frame_vswr_mode (WORD handle, WORD mode);
 GLOBAL VOID frame_v_bar (WORD handle, WORD xy[4]);
 GLOBAL VOID frame_v_recfl (WORD handle, WORD xy[4]);
 GLOBAL VOID frame_v_pmarker (WORD handle, WORD count, WORD *xy);

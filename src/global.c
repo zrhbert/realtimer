@@ -29,6 +29,10 @@ GLOBAL WORD hndl_alert _((WORD alert_id));    /* prototype from dialog.h, which 
 #include "global.h"
 #include "frame.h"
 
+#ifndef vswr_mode
+#define vswr_mode frame_vswr_mode
+#endif
+
 
 /****** DEFINES **************************************************************/
 
