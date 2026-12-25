@@ -27,8 +27,8 @@ Regenerate both with `python3 tools/build_help.py`; check them with `make help-d
 
 ## Flicker-free displays
 
-A3D, CMO and PUF use an EdDI bitmap when available and a test fill reaches it,
-otherwise a probed
+A3D, CMO and PUF use an EdDI bitmap when available and a test fill reaches it
+(directly, or painted as a raster copy), otherwise a probed
 logical-screen buffer on native TT video, and fall back to direct drawing.
 To force a method, put `A`, `B` or `C` in `FRAME.CFG` beside the program
 (or set `RTM_FRAME` if the host supplies an environment). The file is

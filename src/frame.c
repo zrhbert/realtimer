@@ -23,6 +23,10 @@ LOCAL FRAME *active;
 LOCAL BOOLEAN redirected;
 LOCAL BOOLEAN initialized;
 LOCAL BOOLEAN probe_result;
+LOCAL BOOLEAN fill_by_copy;
+LOCAL MFDB fill_source;
+LOCAL WORD fill_color = BLACK, fill_mode = MD_REPLACE;
+LOCAL WORD fill_clip[4];
 LOCAL WORD bitmap_handle, bitmap_addr_high, bitmap_addr_low, bitmap_planes;
 LOCAL WORD bitmap_width, bitmap_height, bitmap_stride, bitmap_stand;
 
@@ -142,12 +146,52 @@ LOCAL WORD requested (VOID)
 }
 
 /* Some drivers have the EdDI cookie but send solid fills meant for a bitmap to
-   the screen (xVDI on the ATW800/2, 256 colours and more). Fill a few pixels of
-   a bitmap in two colours: if they read back the same, the fills went elsewhere. */
+   the screen (xVDI on the ATW800/2, 256 colours and more), while copies into
+   the bitmap arrive. There fills are done as a copy: a strip of set pixels,
+   put down in the fill colour. */
+#define FILL_ROWS 16
+
+LOCAL VOID copy_fill (WORD handle, MFDB *bitmap, WORD color, WORD xy[4])
+{
+	WORD points[8], colors[2], y, x1, y1, x2, y2;
+	x1 = max (min (xy[0], xy[2]), 0); x2 = min (max (xy[0], xy[2]), bitmap->fd_w - 1);
+	y1 = max (min (xy[1], xy[3]), 0); y2 = min (max (xy[1], xy[3]), bitmap->fd_h - 1);
+	if (x1 > x2) return;
+	colors[0] = color; colors[1] = WHITE;
+	points[0] = 0; points[1] = 0; points[2] = x2 - x1;
+	points[4] = x1; points[6] = x2;
+	for (y = y1; y <= y2; y += FILL_ROWS)
+	{
+		points[5] = y; points[7] = min (y + FILL_ROWS - 1, y2);
+		points[3] = points[7] - y;
+		vrt_cpyfm (handle, MD_REPLACE, points, &fill_source, bitmap, colors);
+	}
+}
+
+/* Fill in two colours and read a pixel back: the same twice, and the fills
+   went elsewhere. */
+LOCAL BOOLEAN fill_arrives (WORD handle, MFDB *bitmap, BOOLEAN copy)
+{
+	WORD xy[4] = {0, 0, 15, 0}, i, pixel[2], index[2];
+	for (i = 0; i < 2; i++)
+	{
+		if (copy) copy_fill (handle, bitmap, i ? WHITE : BLACK, xy);
+		else
+		{
+			vsf_color (handle, i ? WHITE : BLACK);
+			vr_recfl (handle, xy);
+		}
+		v_get_pixel (handle, 8, 0, &pixel[i], &index[i]);
+	}
+	return pixel[0] != pixel[1] || index[0] != index[1];
+}
+
 LOCAL BOOLEAN bitmap_probe (VOID)
 {
-	WORD in[20], out[57], xy[8], i, handle = physical_handle, pixel[2], index[2];
+	WORD in[20], out[57], xy[8], i, handle = physical_handle;
 	MFDB bitmap = {0}, screen = {0};
+	BOOLEAN usable;
+	fill_by_copy = FALSE;
 	for (i = 0; i < 10; i++) in[i] = 1;
 	in[10] = RC;
 	in[11] = ((screen_width + 15) & ~15) - 1; in[12] = 1;
@@ -164,22 +208,42 @@ LOCAL BOOLEAN bitmap_probe (VOID)
 	vro_cpyfm (vdi_handle, S_ONLY, xy, &screen, &bitmap);
 	vswr_mode (handle, MD_REPLACE);
 	vsf_interior (handle, FIS_SOLID);
-	xy[2] = 15; xy[3] = 0;
-	for (i = 0; i < 2; i++)
-	{
-		vsf_color (handle, i ? WHITE : BLACK);
-		vr_recfl (handle, xy);
-		v_get_pixel (handle, 8, 0, &pixel[i], &index[i]);
-	}
-	if (pixel[0] == pixel[1] && index[0] == index[1])
+	usable = fill_arrives (handle, &bitmap, FALSE);
+	if (!usable)
 	{
 		/* The bitmap still has the screen's first lines: put them back. */
-		xy[2] = screen_width - 1; xy[3] = 1;
 		vro_cpyfm (vdi_handle, S_ONLY, xy, &bitmap, &screen);
-		v_clsbm (handle);
-		return FALSE;
+		memset (&fill_source, 0, sizeof (fill_source));
+		fill_source.fd_w = bitmap.fd_w; fill_source.fd_h = FILL_ROWS;
+		fill_source.fd_wdwidth = bitmap.fd_wdwidth;
+		fill_source.fd_nplanes = 1;
+		fill_source.fd_addr = malloc ((LONG)bitmap.fd_wdwidth * 2 * FILL_ROWS);
+		if (fill_source.fd_addr)
+		{
+			memset (fill_source.fd_addr, 0xff, (LONG)bitmap.fd_wdwidth * 2 * FILL_ROWS);
+			usable = fill_by_copy = fill_arrives (handle, &bitmap, TRUE);
+			if (!usable) { free (fill_source.fd_addr); fill_source.fd_addr = NULL; }
+		}
 	}
 	v_clsbm (handle);
+	return usable;
+}
+
+/* A fill in replace mode, into the bitmap of a driver that misses it. All fills
+   in these windows are solid; the colour and the mode are kept here, as
+   vqf_attributes is no help (xVDI gives colour 1 for every colour). */
+LOCAL BOOLEAN fill_copied (WORD handle, WORD xy[4])
+{
+	WORD part[4];
+	if (!fill_by_copy || !active || active->method != FRAME_BITMAP || fill_mode != MD_REPLACE)
+		return FALSE;
+	/* The copies don't keep to the clipping rectangle on every driver. */
+	part[0] = max (min (xy[0], xy[2]), fill_clip[0]);
+	part[1] = max (min (xy[1], xy[3]), fill_clip[1]);
+	part[2] = min (max (xy[0], xy[2]), fill_clip[2]);
+	part[3] = min (max (xy[1], xy[3]), fill_clip[3]);
+	if (part[0] <= part[2] && part[1] <= part[3])
+		copy_fill (handle, &active->bitmap, fill_color, part);
 	return TRUE;
 }
 
@@ -216,6 +280,9 @@ GLOBAL VOID frame_term (VOID)
 	screen_restore ();
 	if (screen_memory) free (screen_memory);
 	screen_memory = screen_buffer = NULL;
+	if (fill_source.fd_addr) free (fill_source.fd_addr);
+	fill_source.fd_addr = NULL;
+	fill_by_copy = FALSE;
 	active = NULL;
 	selected = FRAME_DIRECT;
 	initialized = FALSE;
@@ -433,7 +500,7 @@ GLOBAL BOOLEAN frame_begin (WINDOWP window, CONST RECT *dirty)
 	line_default (vdi_handle);
 	text_default (vdi_handle);
 	vsf_interior (vdi_handle, FIS_SOLID);
-	vsf_color (vdi_handle, WHITE);
+	frame_vsf_color (vdi_handle, WHITE);
 	{
 		WORD xy[4];
 		rect2array (&clip, xy);
@@ -496,6 +563,10 @@ GLOBAL VOID frame_clip (WORD handle, BOOLEAN flag, WORD xy[4])
 		if (xy[2] >= active->width + active->pad) xy[2] = active->width + active->pad - 1;
 		if (xy[3] >= active->height) xy[3] = active->height - 1;
 		if (xy[2] < xy[0] || xy[3] < xy[1]) flag = FALSE;
+		fill_clip[0] = flag ? xy[0] : 0;
+		fill_clip[1] = flag ? xy[1] : 0;
+		fill_clip[2] = flag ? xy[2] : active->bitmap.fd_w - 1;
+		fill_clip[3] = flag ? xy[3] : active->bitmap.fd_h - 1;
 	}
 	vs_clip (handle, flag, xy);
 }
@@ -527,18 +598,30 @@ GLOBAL VOID frame_v_gtext (WORD handle, WORD x, WORD y, const char *text)
 	v_gtext (handle, x, y, text);
 }
 
+GLOBAL VOID frame_vsf_color (WORD handle, WORD color)
+{
+	fill_color = color;
+	vsf_color (handle, color);
+}
+
+GLOBAL VOID frame_vswr_mode (WORD handle, WORD mode)
+{
+	fill_mode = mode;
+	vswr_mode (handle, mode);
+}
+
 GLOBAL VOID frame_v_bar (WORD handle, WORD xy[4])
 {
 	WORD copy[4];
 	memcpy (copy, xy, sizeof (copy)); translate (copy, 4);
-	v_bar (handle, copy);
+	if (!fill_copied (handle, copy)) v_bar (handle, copy);
 }
 
 GLOBAL VOID frame_v_recfl (WORD handle, WORD xy[4])
 {
 	WORD copy[4];
 	memcpy (copy, xy, sizeof (copy)); translate (copy, 4);
-	vr_recfl (handle, copy);
+	if (!fill_copied (handle, copy)) vr_recfl (handle, copy);
 }
 
 GLOBAL VOID frame_v_pmarker (WORD handle, WORD count, WORD *xy)
