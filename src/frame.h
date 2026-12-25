@@ -12,6 +12,8 @@ GLOBAL BOOLEAN frame_bitmap_window (WINDOWP window);
 GLOBAL WORD frame_screen_handle (VOID);
 GLOBAL VOID frame_info (WORD info[7]);
 GLOBAL VOID frame_bitmap_info (WORD info[9]);
+GLOBAL BOOLEAN frame_bitmap_geometry (CONST MFDB *bitmap, WORD screen_planes);
+GLOBAL BOOLEAN frame_bitmap_default (WORD planes, BOOLEAN eddi);
 GLOBAL VOID frame_force (WORD method);
 GLOBAL BOOLEAN frame_display_dirty (WINDOWP window, RECT *dirty);
 GLOBAL BOOLEAN frame_begin (WINDOWP window, CONST RECT *dirty);

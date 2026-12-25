@@ -18,6 +18,53 @@ int test_frame (FILE *out)
 	WORD palette[8];
 	int failures = 0;
 
+	if (!frame_bitmap_default (4, TRUE) || frame_bitmap_default (4, FALSE) ||
+	    frame_bitmap_default (8, TRUE) || frame_bitmap_default (16, TRUE) ||
+	    frame_bitmap_default (24, TRUE))
+	{
+		fputs ("FAIL automatic EdDI selection did not preserve low depth and disable high depth\n", out);
+		failures++;
+	}
+	{
+		WORD data;
+		MFDB bitmap = {&data, 400, 200, 25, 0, 8, 0, 0, 0};
+		if (!frame_bitmap_geometry (&bitmap, 8))
+		{
+			fputs ("FAIL planar 8-bit EdDI bitmap geometry was rejected\n", out);
+			failures++;
+		}
+		bitmap.fd_nplanes = 16;
+		if (!frame_bitmap_geometry (&bitmap, 16))
+		{
+			fputs ("FAIL planar 16-bit EdDI bitmap geometry was rejected\n", out);
+			failures++;
+		}
+		bitmap.fd_nplanes = 8;
+		if (frame_bitmap_geometry (&bitmap, 16))
+		{
+			fputs ("FAIL planar EdDI bitmap with fewer planes than the screen was accepted\n", out);
+			failures++;
+		}
+		bitmap.fd_nplanes = 1;
+		bitmap.fd_wdwidth = 200;
+		if (!frame_bitmap_geometry (&bitmap, 8) || frame_bitmap_geometry (&bitmap, 16))
+		{
+			fputs ("FAIL packed EdDI bitmap stride did not account for screen depth\n", out);
+			failures++;
+		}
+		bitmap.fd_wdwidth = 400;
+		if (!frame_bitmap_geometry (&bitmap, 16))
+		{
+			fputs ("FAIL packed 16-bit EdDI bitmap geometry was rejected\n", out);
+			failures++;
+		}
+		bitmap.fd_stand = 1;
+		if (frame_bitmap_geometry (&bitmap, 16))
+		{
+			fputs ("FAIL standard-format EdDI bitmap geometry was accepted\n", out);
+			failures++;
+		}
+	}
 	if (appl_init () < 0) return 1;
 	vdi_handle = graf_handle (&x, &y, &x, &y);
 	for (i = 0; i < 10; i++) work_in[i] = 1;
@@ -159,6 +206,18 @@ int test_frame (FILE *out)
 		WORD xy[4] = {70, 70, 75, 75};
 		if (frame_method () == FRAME_BITMAP)
 		{
+			WORD bitmap[9];
+			frame_bitmap_info (bitmap);
+			if (bitmap[3] <= 0 || bitmap[4] < area.w || bitmap[5] < area.h ||
+			    bitmap[6] < (bitmap[4] + 15) / 16 || bitmap[7] != 0 ||
+			    (bitmap[3] != 1 && bitmap[3] < bitmap[8]) ||
+			    (bitmap[3] == 1 && bitmap[8] > 1 &&
+			     bitmap[6] < ((LONG)bitmap[4] * bitmap[8] + 15) / 16))
+			{
+				fprintf (out, "FAIL EdDI bitmap geometry: planes %d size %dx%d stride %d stand %d screen %d\n",
+				         bitmap[3], bitmap[4], bitmap[5], bitmap[6], bitmap[7], bitmap[8]);
+				failures++;
+			}
 			for (i = 0; i < 8; i++)
 				if (signal_color (i) != palette[i])
 				{

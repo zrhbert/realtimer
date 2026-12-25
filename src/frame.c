@@ -183,6 +183,11 @@ LOCAL BOOLEAN bitmap_probe (VOID)
 	return TRUE;
 }
 
+GLOBAL BOOLEAN frame_bitmap_default (WORD planes, BOOLEAN eddi)
+{
+	return eddi && planes > 0 && planes < 8;
+}
+
 GLOBAL VOID frame_init (VOID)
 {
 	WORD request;
@@ -196,7 +201,10 @@ GLOBAL VOID frame_init (VOID)
 	selected = FRAME_DIRECT;
 	if (request == FRAME_BITMAP || (request == FRAME_AUTO && cookie (C_EdDI)))
 	{
-		if (cookie (C_EdDI) && bitmap_probe ()) selected = FRAME_BITMAP;
+		BOOLEAN eddi = cookie (C_EdDI);
+		if (eddi && (request == FRAME_BITMAP || frame_bitmap_default (screen_planes, eddi)) &&
+		    bitmap_probe ())
+			selected = FRAME_BITMAP;
 		return;
 	}
 	if (request == FRAME_DIRECT) return;
@@ -289,7 +297,10 @@ LOCAL BOOLEAN frame_supported (WINDOWP window)
 
 GLOBAL BOOLEAN frame_bitmap_window (WINDOWP window)
 {
-	return selected == FRAME_BITMAP && frame_supported (window);
+	FRAME *frame;
+	if (selected != FRAME_BITMAP || !frame_supported (window)) return FALSE;
+	frame = (FRAME *)window->frame;
+	return !frame || frame->method != FRAME_DIRECT;
 }
 
 LOCAL BOOLEAN frame_full_visible (WINDOWP window)
@@ -312,6 +323,17 @@ LOCAL VOID bitmap_close (FRAME *frame)
 	if (frame->handle) v_clsbm (frame->handle);
 	frame->handle = 0;
 	frame->bitmap.fd_addr = NULL;
+}
+
+GLOBAL BOOLEAN frame_bitmap_geometry (CONST MFDB *bitmap, WORD screen_planes)
+{
+	WORD stride = (bitmap->fd_w + 15) / 16;
+	if (!bitmap->fd_addr || bitmap->fd_w <= 0 || bitmap->fd_h <= 0 ||
+	    bitmap->fd_nplanes <= 0 || bitmap->fd_stand != 0) return FALSE;
+	if (bitmap->fd_nplanes != 1 && bitmap->fd_nplanes < screen_planes) return FALSE;
+	if (bitmap->fd_nplanes == 1 && screen_planes > 1)
+		stride = (WORD)(((LONG)bitmap->fd_w * screen_planes + 15) / 16);
+	return bitmap->fd_wdwidth >= stride;
 }
 
 LOCAL BOOLEAN bitmap_open (FRAME *frame, WINDOWP window)
@@ -345,7 +367,8 @@ LOCAL BOOLEAN bitmap_open (FRAME *frame, WINDOWP window)
 	bitmap_planes = frame->bitmap.fd_nplanes;
 	bitmap_width = frame->bitmap.fd_w; bitmap_height = frame->bitmap.fd_h;
 	bitmap_stride = frame->bitmap.fd_wdwidth; bitmap_stand = frame->bitmap.fd_stand;
-	if (!frame->handle || !frame->bitmap.fd_addr)
+	if (!frame->handle || !frame_bitmap_geometry (&frame->bitmap, screen_planes) ||
+	    frame->bitmap.fd_w < frame->width + frame->pad || frame->bitmap.fd_h < frame->height)
 	{
 		bitmap_close (frame);
 		frame->method = FRAME_DIRECT;
@@ -362,6 +385,7 @@ LOCAL VOID frame_rects (WINDOWP window, CONST RECT *dirty, BOOLEAN seed)
 	MFDB screen = {0};
 	if (window->opened <= 0 || !dirty || !frame) return;
 	/* NVDI raster copies inherit the screen handle's clipping state. */
+	xy[0] = 0; xy[1] = 0; xy[2] = screen_width - 1; xy[3] = screen_height - 1;
 	vs_clip (screen_handle, FALSE, xy);
 	wind_get (handle, WF_FIRSTXYWH, &visible.x, &visible.y, &visible.w, &visible.h);
 	while (visible.w > 0 && visible.h > 0)

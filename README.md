@@ -27,13 +27,17 @@ Regenerate both with `python3 tools/build_help.py`; check them with `make help-d
 
 ## Flicker-free displays
 
-A3D, CMO and PUF use an EdDI bitmap when available and a test fill reaches it,
-otherwise a probed
-logical-screen buffer on native TT video, and fall back to direct drawing.
+A3D, CMO and PUF use an EdDI bitmap when available in up to 4 planes and a
+test fill reaches it, otherwise a probed logical-screen buffer on native TT
+video, and fall back to direct drawing. With EdDI in 8-bit and higher colour
+modes, direct drawing is the automatic default to avoid ATW800/2 startup
+artifacts.
 To force a method, put `A`, `B` or `C` in `FRAME.CFG` beside the program
 (or set `RTM_FRAME` if the host supplies an environment). The file is
-ignored by Git. `A` requires EdDI; `B` requires native TT video and a
-successful redirection probe. Unavailable methods fall back to `C`.
+ignored by Git. `A` explicitly requests EdDI even in high-colour modes,
+but still requires a successful bitmap probe; `B` requires native TT video
+and a successful redirection probe.
+Unavailable methods and EdDI bitmaps with invalid geometry fall back to `C`.
 
 ## Modules
 
