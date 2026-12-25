@@ -141,6 +141,48 @@ LOCAL WORD requested (VOID)
 	return method;
 }
 
+/* Some drivers have the EdDI cookie but send solid fills meant for a bitmap to
+   the screen (xVDI on the ATW800/2, 256 colours and more). Fill a few pixels of
+   a bitmap in two colours: if they read back the same, the fills went elsewhere. */
+LOCAL BOOLEAN bitmap_probe (VOID)
+{
+	WORD in[20], out[57], xy[8], i, handle = physical_handle, pixel[2], index[2];
+	MFDB bitmap = {0}, screen = {0};
+	for (i = 0; i < 10; i++) in[i] = 1;
+	in[10] = RC;
+	in[11] = ((screen_width + 15) & ~15) - 1; in[12] = 1;
+	in[13] = screen_pixel_w; in[14] = screen_pixel_h;
+	for (i = 15; i < 20; i++) in[i] = 0;
+	bitmap.fd_w = in[11] + 1; bitmap.fd_h = 2;
+	bitmap.fd_wdwidth = bitmap.fd_w / 16;
+	v_opnbm (in, &bitmap, &handle, out);
+	if (!handle) return FALSE;
+	if (!bitmap.fd_addr) { v_clsbm (handle); return FALSE; }
+	xy[0] = xy[4] = 0; xy[1] = xy[5] = 0;
+	xy[2] = xy[6] = screen_width - 1; xy[3] = xy[7] = 1;
+	vs_clip (vdi_handle, FALSE, xy);
+	vro_cpyfm (vdi_handle, S_ONLY, xy, &screen, &bitmap);
+	vswr_mode (handle, MD_REPLACE);
+	vsf_interior (handle, FIS_SOLID);
+	xy[2] = 15; xy[3] = 0;
+	for (i = 0; i < 2; i++)
+	{
+		vsf_color (handle, i ? WHITE : BLACK);
+		vr_recfl (handle, xy);
+		v_get_pixel (handle, 8, 0, &pixel[i], &index[i]);
+	}
+	if (pixel[0] == pixel[1] && index[0] == index[1])
+	{
+		/* The bitmap still has the screen's first lines: put them back. */
+		xy[2] = screen_width - 1; xy[3] = 1;
+		vro_cpyfm (vdi_handle, S_ONLY, xy, &bitmap, &screen);
+		v_clsbm (handle);
+		return FALSE;
+	}
+	v_clsbm (handle);
+	return TRUE;
+}
+
 GLOBAL VOID frame_init (VOID)
 {
 	WORD request;
@@ -154,7 +196,7 @@ GLOBAL VOID frame_init (VOID)
 	selected = FRAME_DIRECT;
 	if (request == FRAME_BITMAP || (request == FRAME_AUTO && cookie (C_EdDI)))
 	{
-		if (cookie (C_EdDI)) selected = FRAME_BITMAP;
+		if (cookie (C_EdDI) && bitmap_probe ()) selected = FRAME_BITMAP;
 		return;
 	}
 	if (request == FRAME_DIRECT) return;
