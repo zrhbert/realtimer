@@ -1070,9 +1070,6 @@ PRIVATE VOID init_standard (RTMCLASSP module)
 	standard->quelle[var++] = VAR_POWX;
 	standard->quelle[var++] = VAR_POWY;
 	standard->quelle[var++] = VAR_POWZ;
-
-	for (; x < VAR_VAR0 + MAXSETVARS; x++)
-		standard->quelle[var++] = 0;			/* Rest nicht belegt */
 } /* init_standard */
 
 PRIVATE VOID DefineVar (RTMCLASSP module, LONG var, CONST CHAR* text, WORD index, LONG minimum, LONG maximum, LONG def, WORD t)
