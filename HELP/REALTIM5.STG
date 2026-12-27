@@ -291,6 +291,19 @@ LFO provides oscillator movement generators. Its zoom, pan width and pan
 position values are visible in KOO. LFO depends on the module initialization
 order and is configured by MAN.
 
+Realtimer runs two independent LFO instances, LFA and LFB. Open them with
+Calc > LFO Oszillatoren 1 (Ctrl+L) and LFO Oszillatoren 2 (Ctrl+™). Each has its own
+"LFA-Setups"/"LFB-Setups" window and setup selection (VAR_SET_LFA and
+VAR_SET_LFB). Both use the shared DEFAULT.LFO setup file. Each instance
+publishes and receives only its own variables: on/acc, zoom, sign, pan and
+quad width/position, MTR position, and pause. Both are created at startup, so
+MAN lists both in the processing chain. Setup 0 is neutral (all LFOs
+stopped).
+
+MTR adds the LFA and LFB position offsets together, so a stopped LFB does not
+cancel LFA. Only LFA sets the MTR speed. The PAUSE variables from PAR, TRA
+and SPD pause the respective instance.
+
 Related: @{MAN link MAN}, @{KOO link KOO}, @{MTR link MTR}.
 @endnode
 

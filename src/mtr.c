@@ -103,6 +103,7 @@ typedef struct statsingle
 	DOUBLE	stepsize;		/* Schrittweite pro Aufruf */
 	WORD		speed_koeff;	/* Geschwindigkeits-Faktor */
 	WORD		pos_offset;		/* Offset fr absolute Positions-Steuerung */
+	WORD		lfo_pos[2];		/* LFA/LFB parts of pos_offset */
 } STATSINGLE;
 
 typedef struct status
@@ -260,6 +261,12 @@ PRIVATE VOID    send_messages	(RTMCLASSP module)
 		
 } /* send_messages */
 
+PRIVATE VOID set_lfo_pos (STATSINGLE *stat_s, WORD lfo, WORD value)
+{
+	stat_s->lfo_pos[lfo] = value;
+	stat_s->pos_offset = stat_s->lfo_pos[0] + stat_s->lfo_pos[1];
+} /* set_lfo_pos */
+
 PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 {
 	UWORD 	variable = ((MSG_SET_VAR *)msg)->variable;
@@ -293,10 +300,10 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 						status->status[variable-VAR_MTR_ON0].pause = !(WORD)value;
 					else if ((variable >= VAR_LFA_MTR_POS0) && (variable < VAR_LFA_MTR_POS0 + MAXSIGNALS))
 						/* Positions-Offset fr diesen Kanal setzen */
-						status->status[variable-VAR_LFA_MTR_POS0].pos_offset = (WORD)value; 
+						set_lfo_pos (&status->status[variable-VAR_LFA_MTR_POS0], 0, (WORD)value);
 					else if ((variable >= VAR_LFB_MTR_POS0) && (variable < VAR_LFB_MTR_POS0 + MAXSIGNALS))
 						/* Positions-Offset fr diesen Kanal setzen */
-						status->status[variable-VAR_LFB_MTR_POS0].pos_offset = (WORD)value; 
+						set_lfo_pos (&status->status[variable-VAR_LFB_MTR_POS0], 1, (WORD)value);
 					break;
 			} /* switch */
 		break;
@@ -925,6 +932,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->actual->setup		= (SET_P)mem_alloc(sizeof(SETUP));
 		module->edited->setup		= (SET_P)mem_alloc(sizeof(SETUP));
 		module->status 				= (STATUS *)mem_alloc (sizeof(STATUS));
+		mem_set (module->status, 0, (UWORD)sizeof(STATUS));
 		module->stat_alt 				= (STATUS *)mem_alloc (sizeof(STATUS));
 		module->load					= load_obj;
 		module->save					= save_obj;
@@ -985,8 +993,7 @@ PRIVATE	RTMCLASSP create (VOID)
 			add_rcv(VAR_MTR_ACC0 + signal, module);	/* Message einklinken */
 			add_rcv(VAR_MTR_ON0 + signal, module);	/* Message einklinken */
 			add_rcv(VAR_LFA_MTR_POS0 + signal, module);	/* Message einklinken */
-            /* Message einklinken */
-			/* add_rcv(VAR_LFB_MTR_POS0 + signal, module);	 */
+			add_rcv(VAR_LFB_MTR_POS0 + signal, module);	/* Message einklinken */
 		} /* for */
 	} /* if */
 

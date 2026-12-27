@@ -201,7 +201,15 @@ typedef struct status
 	WORD			ctrl_out_port;			/* Ausgabe-Port für Controller */
 	WORD			ctrl_out_ch;			/* Ausgabe-Kanal für Controller */
 	BOOLEAN		sending_setup;
+	WORD			index;					/* 0 = LFA, 1 = LFB */
 } STATUS;
+
+typedef struct lfovars
+{
+	UWORD	set, prop, umk, pause, pos1, on1, acc1, mtr_pos0, volume0, zoom0,
+			vorzur0, panbreite1, panpos1, quadbreite1, quadpos1;
+	CHAR	*name;
+} LFOVARS;
 
 typedef struct status *STAT_P;	
 
@@ -219,8 +227,26 @@ PRIVATE OBJECT *lfo_info;
 
 PRIVATE SHORT	refvar = 0;				/* MS-Referenz-Nummer des VAR-Moduls */
 PRIVATE WORD		instance_count = 0;			/* Anzahl der Instanzen */
-PRIVATE CONST WORD max_instances = 20;			/* Max Anzahl Instanzen */
+#define MAXINSTANCES 2
+PRIVATE CONST WORD max_instances = MAXINSTANCES;	/* LFA and LFB */
 PRIVATE CONST STRING module_name = "LFO";		/* Name, für Extension etc. */
+
+PRIVATE CONST LFOVARS lfo_vars[MAXINSTANCES] =
+{
+	{VAR_SET_LFA, VAR_PROP_LFA, VAR_LFA_UMK, VAR_LFA_PAUSE, VAR_LFA1,
+	 VAR_LFA_ON1, VAR_LFA_ACC1, VAR_LFA_MTR_POS0, VAR_LFA_VOLUME0,
+	 VAR_LFA_ZOOM0, VAR_LFA_VORZUR0, VAR_LFA_PANBREITE1, VAR_LFA_PANPOS1,
+	 VAR_LFA_QUADBREITE1, VAR_LFA_QUADPOS1, "LFA"},
+	{VAR_SET_LFB, VAR_PROP_LFB, VAR_LFB_UMK, VAR_LFB_PAUSE, VAR_LFB1,
+	 VAR_LFB_ON1, VAR_LFB_ACC1, VAR_LFB_MTR_POS0, VAR_LFB_VOLUME0,
+	 VAR_LFB_ZOOM0, VAR_LFB_VORZUR0, VAR_LFB_PANBREITE1, VAR_LFB_PANPOS1,
+	 VAR_LFB_QUADBREITE1, VAR_LFB_QUADPOS1, "LFB"}
+};
+
+PRIVATE RTMCLASSP lfo_modules[MAXINSTANCES];
+
+#define Vars(module) (&lfo_vars[((STAT_P)(module)->status)->index])
+#define InRange(var, base, n) ((var) >= (base) && (var) < (base) + (n))
 
 /****** FUNCTIONS ************************************************************/
 
@@ -287,8 +313,57 @@ PRIVATE WORD	lfo_offset	(WORD lfo)
 		return (LFO7-LFO1)+(LFO8-LFO7)*(lfo-6);
 } /* lfo_offset */
 
+PRIVATE OBJECT *setup_tree (RTMCLASSP module)
+{
+	return (module && module->window && module->window->object) ? module->window->object : lfo_setup;
+} /* setup_tree */
+
+PRIVATE CHAR *copy_string (CONST CHAR *s, LONG size)
+{
+	CHAR *copy;
+	LONG len = strlen (s) + 1;
+
+	if (size < len) size = len;
+	copy = mem_alloc (size);
+	if (copy)
+	{
+		mem_set (copy, 0, (UWORD)size);
+		strcpy (copy, s);
+	} /* if */
+	return copy;
+} /* copy_string */
+
+/* Each LFB dialog needs its own text buffers; icons and images stay shared. */
+PRIVATE OBJECT *copy_tree (OBJECT *src)
+{
+	WORD		last = find_flags (src, ROOT, LASTOB), i;
+	OBJECT	*tree = mem_alloc ((LONG)(last + 1) * sizeof (OBJECT));
+	TEDINFO	*ted;
+
+	if (!tree) return NULL;
+	mem_lmove (tree, src, (LONG)(last + 1) * sizeof (OBJECT));
+	for (i = 0; i <= last; i++)
+		switch (tree[i].ob_type & 0xFF)
+		{
+			case G_TEXT: case G_BOXTEXT: case G_FTEXT: case G_FBOXTEXT:
+				ted = mem_alloc (sizeof (TEDINFO));
+				if (!ted) return NULL;
+				*ted = *src[i].ob_spec.tedinfo;
+				ted->te_ptext = copy_string (ted->te_ptext, ted->te_txtlen);
+				if (!ted->te_ptext) return NULL;
+				tree[i].ob_spec.tedinfo = ted;
+				break;
+			case G_BUTTON: case G_STRING: case G_TITLE:
+				tree[i].ob_spec.free_string = copy_string (src[i].ob_spec.free_string, 0);
+				if (!tree[i].ob_spec.free_string) return NULL;
+				break;
+		} /* switch */
+	return tree;
+} /* copy_tree */
+
 PRIVATE VOID    get_dbox	(RTMCLASSP module)
 {
+	OBJECT		*lfo_setup = setup_tree (module);
 
 	SET_P			ed = module->edited->setup;
 	STAT_P		status = module->status;
@@ -365,6 +440,7 @@ PRIVATE VOID    get_dbox	(RTMCLASSP module)
 
 PRIVATE VOID    set_dbox	(RTMCLASSP module)
 {
+	OBJECT		*lfo_setup = setup_tree (module);
 	ED_P			edited = module->edited;
 	SET_P			ed = edited->setup;
 	STAT_P		status = module->status;
@@ -886,35 +962,38 @@ PRIVATE VOID pan (BYTE *k1, BYTE *k2, WORD breite, WORD pos)
 PRIVATE VOID    send_messages	(RTMCLASSP module)
 {
 	STAT_P		status = module->status;
+	CONST LFOVARS	*v = Vars(module);
 	STATQSINGLE	*q, *quelle = status->quelle; /* Zeiger auf ersten Quell-Status */
 	STATZSINGLE	*z, *ziel = status->ziel; 		/* Zeiger auf ersten Ziel-Status */
 	WORD 			lfo, signal, x=0;
 	BOOLEAN		was_sending_setup = status->sending_setup;
 
-	send_variable(VAR_LFA_UMK, 	status->umkehr);
-	send_variable(VAR_LFA_PAUSE,	status->pause);
+	send_variable(v->umk, 	status->umkehr);
+	send_variable(v->pause,	status->pause);
 	/* Variable updates are delivered synchronously, including back to LFO. */
 	status->sending_setup = TRUE;
-	send_variable(VAR_SET_LFA, 	module->actual->number);
+	send_variable(v->set, 	module->actual->number);
 	status->sending_setup = was_sending_setup;
 	
 	q = quelle;
 	for (lfo = 0; lfo < MAXLFOS; lfo++)
 	{
-		send_variable(VAR_LFA1 				+ lfo, q->step_cumul);
-		send_variable(VAR_LFA_ON1 			+ lfo, q->an);
-		send_variable(VAR_LFA_ACC1 		+ lfo, q->speed_koeff);
+		send_variable(v->pos1 				+ lfo, q->step_cumul);
+		send_variable(v->on1 			+ lfo, q->an);
+		send_variable(v->acc1 		+ lfo, q->speed_koeff);
 		q++;
 	} /* for */
 	
 	z = ziel;
 	for (signal=0; signal < MAXSIGNALS; signal++)
 	{
-		send_variable(VAR_MTR_ACC0 		+ signal, z->mtr_spd);
-		send_variable(VAR_LFA_VOLUME0 	+ signal, z->volume);
-		send_variable(VAR_LFA_ZOOM0 		+ signal, z->zoom);
-		send_variable(VAR_LFA_VORZUR0		+ signal, z->vor_zur);
-		send_variable(VAR_LFA_MTR_POS0 	+ signal, z->mtr_pos);
+		/* MTR speed is a single shared input, owned by LFA. */
+		if (status->index == 0)
+			send_variable(VAR_MTR_ACC0 		+ signal, z->mtr_spd);
+		send_variable(v->volume0 	+ signal, z->volume);
+		send_variable(v->zoom0 		+ signal, z->zoom);
+		send_variable(v->vorzur0		+ signal, z->vor_zur);
+		send_variable(v->mtr_pos0 	+ signal, z->mtr_pos);
 		z++;		/* Auf nächsten Signal-Setup zeigen */
 	} /* for */	
 	x = 0;
@@ -922,15 +1001,15 @@ PRIVATE VOID    send_messages	(RTMCLASSP module)
 	for (signal=1; signal < MAXSIGNALS; signal+=2)
 	{
 		z = &ziel[signal];
-		send_variable(VAR_LFA_PANBREITE1 + x, z->pan_breite);
-		send_variable(VAR_LFA_PANPOS1 	+ x++, z->pan_pos);
+		send_variable(v->panbreite1 + x, z->pan_breite);
+		send_variable(v->panpos1 	+ x++, z->pan_pos);
 	} /* for */	
 	x = 0;
 	for (signal=1; signal < MAXSIGNALS; signal+=4)
 	{
 		z = &ziel[signal];
-		send_variable(VAR_LFA_QUADBREITE1 	+ x, z->quad_breite);
-		send_variable(VAR_LFA_QUADPOS1 		+ x++, z->quad_pos);
+		send_variable(v->quadbreite1 	+ x, z->quad_breite);
+		send_variable(v->quadpos1 		+ x++, z->quad_pos);
 	} /* for */	
 } /* send_messages */
 
@@ -1127,75 +1206,26 @@ PUBLIC VOID		message	(RTMCLASSP module, WORD type, VOID *msg)
 	UWORD 		variable = ((MSG_SET_VAR *)msg)->variable;
 	LONG			value		= ((MSG_SET_VAR *)msg)->value;
 	STAT_P		status = module->status;
+	CONST LFOVARS	*v = Vars(module);
 	STATQSINGLE	*quelle 	= status->quelle;
-	STATZSINGLE	*ziel 	= status->ziel;
 	
-	switch(type)
+	if (type != SET_VAR) return;
+
+	if (variable == v->set)
 	{
-		case SET_VAR:				/* Systemvariable auf neuen Wert setzen */
-			switch (variable)
-			{
-				case VAR_SET_LFA:	
-					if (!status->sending_setup || value != module->actual->number)
-						module->set_setnr(module, value);
-					break;
-				case VAR_PROP_LFA:
-					module->status->prop = (WORD)value;
-					break;
-				case VAR_LFA_UMK:
-					module->status->umkehr = (WORD)value;
-					break;
-				default:
-					if ((variable >= VAR_LFA_ON1) 
-						&& (variable < VAR_LFA_ON1 + MAXLFOS))
-						quelle[variable - VAR_LFA_ON1 ].an = (WORD)value;
-					else if ((variable >= VAR_LFA_ACC1) 
-						&& (variable < VAR_LFA_ACC1 + MAXLFOS))
-						quelle[variable - VAR_LFA_ACC1 ].speed_koeff = (WORD)value;
-					else if ((variable >= VAR_LFA_MTR_POS0) 
-						&& (variable < VAR_LFA_MTR_POS0 + MAXSIGNALS))
-						ziel[variable - VAR_LFA_MTR_POS0 ].mtr_pos = (WORD)value;
-					else if ((variable >= VAR_LFA_VOLUME0) 
-						&& (variable < VAR_LFA_VOLUME0 + MAXSIGNALS))
-						ziel[variable - VAR_LFA_VOLUME0 ].volume = (WORD)value;
-					else if ((variable >= VAR_LFA_ZOOM0) 
-						&& (variable < VAR_LFA_ZOOM0 + MAXSIGNALS))
-						ziel[variable - VAR_LFA_ZOOM0 ].zoom = (WORD)value;
-					else if ((variable >= VAR_LFA_VORZUR0) 
-						&& (variable < VAR_LFA_VORZUR0 + MAXSIGNALS))
-						ziel[variable - VAR_LFA_VORZUR0 ].vor_zur = (WORD)value;
-					else if ((variable >= VAR_LFA_PANBREITE1) 
-						&& (variable < VAR_LFA_PANBREITE1 + MAXSIGNALS/2)) {
-						ziel[(variable - VAR_LFA_PANBREITE1+1)*2+0].pan_breite = (WORD)value;
-						ziel[(variable - VAR_LFA_PANBREITE1+1)*2+1].pan_breite = (WORD)value;
-					} /* else if */
-					else if ((variable >= VAR_LFA_PANPOS1) 
-						&& (variable < VAR_LFA_PANPOS1 + MAXSIGNALS/2)) {
-						ziel[(variable - VAR_LFA_PANPOS1+1)*2+0].pan_pos = (WORD)value;
-						ziel[(variable - VAR_LFA_PANPOS1+1)*2+1].pan_pos = (WORD)value;
-					} /* else if */
-					else if ((variable >= VAR_LFA_QUADBREITE1) 
-						&& (variable < VAR_LFA_QUADBREITE1 + MAXSIGNALS/4)) {
-						ziel[(variable - VAR_LFA_QUADBREITE1+1)*4+0].quad_breite = (WORD)value;
-						ziel[(variable - VAR_LFA_QUADBREITE1+1)*4+1].quad_breite = (WORD)value;
-						ziel[(variable - VAR_LFA_QUADBREITE1+1)*4+2].quad_breite = (WORD)value;
-						ziel[(variable - VAR_LFA_QUADBREITE1+1)*4+3].quad_breite = (WORD)value;
-					} /* else if */
-					else if ((variable >= VAR_LFA_QUADPOS1) 
-						&& (variable < VAR_LFA_QUADPOS1 + MAXSIGNALS/4)) {
-						ziel[(variable - VAR_LFA_QUADPOS1+1)*4+0].quad_pos = (WORD)value;
-						ziel[(variable - VAR_LFA_QUADPOS1+1)*4+1].quad_pos = (WORD)value;
-						ziel[(variable - VAR_LFA_QUADPOS1+1)*4+2].quad_pos = (WORD)value;
-						ziel[(variable - VAR_LFA_QUADPOS1+1)*4+3].quad_pos = (WORD)value;
-					} /* else if */
-#if false
-					else if (variable < VAR_VAR0 + MAXSETVARS )
-						status->var_values[variable - VAR_VAR0] = (WORD)value;
-#endif
-					break;
-			} /* switch */
-			break;
-	} /* switch */
+		if (!status->sending_setup || value != module->actual->number)
+			module->set_setnr(module, value);
+	}
+	else if (variable == v->prop)
+		status->prop = (WORD)value;
+	else if (variable == v->umk)
+		status->umkehr = value != 0;
+	else if (variable == v->pause)
+		status->pause = value != 0;
+	else if (InRange(variable, v->on1, MAXLFOS))
+		quelle[variable - v->on1].an = (WORD)value;
+	else if (InRange(variable, v->acc1, MAXLFOS))
+		quelle[variable - v->acc1].speed_koeff = (WORD)value;
 } /* message */
 
 /*****************************************************************************/
@@ -1208,6 +1238,7 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	STRING		s;
 	static		LONG x = 0;	
 	RTMCLASSP	module = (RTMCLASSP)window->module;
+	OBJECT		*lfo_setup = setup_tree (module);
 	ED_P			edited = module->edited;
 	SET_P			ed = edited->setup;
 	LFOQUELLE 	*lfo_q;
@@ -1451,34 +1482,34 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
 /* Öffnen des Objekts                                                        */
 /*****************************************************************************/
 
+PRIVATE BOOLEAN open_instance (RTMCLASSP module)
+{
+	WINDOWP window = module ? module->window : NULL;
+
+	if (window == NULL) return FALSE;
+	if (window->opened == 0)
+	{
+		window->edit_obj = find_flags (window->object, ROOT, EDITABLE);
+		window->edit_inx = NIL;
+		module->set_edit (module);
+		module->set_dbox (module);
+		if (! open_window (window)) hndl_alert (ERR_NOOPEN);
+	} /* if */
+	else top_window (window);
+	window->opened = 1;
+	return TRUE;
+} /* open_instance */
+
 PUBLIC BOOLEAN open_mod (WORD icon)
 {
-	BOOLEAN ok;
-	WINDOWP window;
-	WORD    ret;
-	RTMCLASSP	module;
-	
-	window = search_window (CLASS_LFO, SRCH_ANY, LFO_SETUP);
-	if (window != NULL)
-	{
-		if (window->opened == 0)
-		{
-			window->edit_obj = find_flags (lfo_setup, ROOT, EDITABLE);
-			window->edit_inx = NIL;
-			module = Module(window);
-			
-			module->set_edit (module);
-			module->set_dbox (module);
-			if (! open_window (window)) hndl_alert (ERR_NOOPEN);
-		} /* if */
-		else top_window (window);
-		window->opened = 1;
-	} /* if */
-	
-	ok= window !=0;
-	
-	return (ok);
+	return open_instance (lfo_modules[0]);
 } /* open_mod */
+
+PRIVATE BOOLEAN open_lfb (WORD icon)
+{
+	return open_instance (lfo_modules[1]);
+} /* open_lfb */
+
 
 /*****************************************************************************/
 /* Info des Objekts                                                          */
@@ -1531,7 +1562,10 @@ PRIVATE	RTMCLASSP create (VOID)
 	FILE			*fp;
 	WORD			lfo, x;
 	STAT_P		status;
+	OBJECT		*tree;
+	CONST LFOVARS	*v;
 	
+	if (instance_count >= max_instances) return NULL;
 	daktstatus("Initialisierung LFO", "Start");
 	module = create_module (module_name, instance_count);
 	
@@ -1542,12 +1576,12 @@ PRIVATE	RTMCLASSP create (VOID)
 		module -> icon_position = ILFO;
 		module -> icon_number	= ILFO;	/* Soll bei Init vergeben werden */
 		module -> menu_title		= MSETUPS;
-		module -> menu_position	= MLFO;
-		module -> menu_item		= MLFO;	/* Soll bei Init vergeben werden */
+		module -> menu_position	= instance_count ? MLFO2 : MLFO;
+		module -> menu_item		= module -> menu_position;
 		module -> multiple		= FALSE;
 		
 		module -> crt				= crt_mod;
-		module -> open				= open_mod;
+		module -> open				= instance_count ? open_lfb : open_mod;
 		module -> info				= info_mod;
 		module -> init				= init_lfo;
 		module -> term				= term_mod;
@@ -1575,7 +1609,8 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->edited->setup		= (SET_P)mem_alloc(sizeof(SETUP));
 		module->status 				= (STATUS *)mem_alloc (sizeof(STATUS));
 		module->stat_alt 				= (STATUS *)mem_alloc (sizeof(STATUS));
-		module->status->sending_setup = FALSE;
+		mem_set (module->status, 0, (UWORD)sizeof(STATUS));
+		module->status->index		= instance_count;
 		module->load					= load_obj;
 		module->save					= save_obj;
 		module->import					= import;
@@ -1592,6 +1627,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->set_cancel			= set_cancel_obj;
 		module->set_standard			= set_standard_obj;
 		module->send_messages		= send_messages;
+		module->open_instance		= open_instance;
 		if (module->location == SETUPS_INTERN)
 		{
 			module->setups	= mem_alloc (sizeof (SETUP) * MAXSETUPS);
@@ -1600,6 +1636,14 @@ PRIVATE	RTMCLASSP create (VOID)
 		else
 		{
 		} /* else */
+		/* Fenster generieren, before loading updates the dialog */
+		tree = instance_count == 0 ? lfo_setup : copy_tree (lfo_setup);
+		window = crt_mod (tree ? tree : lfo_setup, NULL, LFO_SETUP);
+		/* Modul-Struktur einbinden */
+		window->module = (VOID*) module;
+		module->window = window;
+		sprintf (window->name, " %s-Setups ", lfo_vars[instance_count].name);
+
 		/* Prüfen, ob DEFAULT-Datei vorhanden */
 		if((fp=fopen(module->file_name, "rb"))!=0)
 		{
@@ -1607,7 +1651,6 @@ PRIVATE	RTMCLASSP create (VOID)
 			fclose(fp);
 			module->load(module, module->file_name, FALSE);
 		} /* if */
-		window = module->crt (lfo_setup, NULL, ILFO);
 	
 		/* Setup-Strukturen initialisieren */
 		mem_set(module->standard, 0, (UWORD) sizeof(SETUP));
@@ -1620,32 +1663,18 @@ PRIVATE	RTMCLASSP create (VOID)
 		status->ctrl_out_port = 0;
 		status->ctrl_out_ch = 0;
 
-		/* Fenster generieren */
-		window = crt_mod (lfo_setup, NULL, LFO_SETUP);
-		/* Modul-Struktur einbinden */
-		window->module = (VOID*) module;
-		module->window = window;
-				
+		v = Vars(module);
 		for (lfo = 0; lfo < MAXLFOS; lfo++)
 		{
-			add_rcv(VAR_LFA_ON1 + lfo, module);
-			add_rcv(VAR_LFA_ACC1 + lfo, module);
+			add_rcv(v->on1 + lfo, module);
+			add_rcv(v->acc1 + lfo, module);
 		} /* for */
-		add_rcv(VAR_LFA_UMK, module);
-		add_rcv(VAR_LFA_PAUSE, module);
-		add_rcv(VAR_SET_LFA, module);	/* Message einklinken */
-		var_set_max(var_module, VAR_SET_LFA, MAXSETUPS);
-		add_rcv(VAR_PROP_LFA, module);	/* Message einklinken */
-	
-		for (lfo = 0; lfo < MAXLFOS; lfo++)
-		{
-			add_rcv(VAR_LFB_ON1 + lfo, module);
-			add_rcv(VAR_LFB_ACC1 + lfo, module);
-		} /* for */
-		add_rcv(VAR_LFB_UMK, module);
-		add_rcv(VAR_LFB_PAUSE, module);
-		add_rcv(VAR_SET_LFB, module);	/* Message einklinken */
-		add_rcv(VAR_PROP_LFB, module);	/* Message einklinken */
+		add_rcv(v->umk, module);
+		add_rcv(v->pause, module);
+		add_rcv(v->set, module);	/* Message einklinken */
+		var_set_max(var_module, v->set, MAXSETUPS);
+		add_rcv(v->prop, module);	/* Message einklinken */
+		lfo_modules[instance_count++] = module;
 
 #if false
 		for (x = 0; x < MAXSETVARS; x++)
@@ -1727,6 +1756,7 @@ for (i = 0; i < NUM_OBS; i++)
 	do_flags (lfo_setup, LFOHELP, HELP_FLAG);
 	
 	menu_enable(menu, MLFO, TRUE);
+	menu_enable(menu, MLFO2, TRUE);
 
 	return (TRUE);
 } /* init_rsc */
@@ -1758,7 +1788,9 @@ GLOBAL BOOLEAN init_lfo (VOID)
 	BOOLEAN	ok = TRUE;
 
 	ok &= init_rsc ();
-	instance_count = load_create_infos (create, module_name, max_instances);
+	load_create_infos (create, module_name, max_instances);
+	/* LFA and LFB must both exist before MAN builds its standard chain. */
+	while (instance_count < max_instances && create () != NULL);
 
  	return (ok);
 } /* init_lfo */

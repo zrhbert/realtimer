@@ -6,6 +6,16 @@ static EDIT actuals[2];
 static RTMCLASS modules[2];
 static int loads[2], echoes, deliver_peer, inject_external, nest_publication;
 static LONG last_loaded[2];
+static int recording, sent_count;
+static UWORD sent[512];
+
+static BOOLEAN was_sent (UWORD variable)
+{
+	int i;
+	for (i = 0; i < sent_count; i++)
+		if (sent[i] == variable) return TRUE;
+	return FALSE;
+}
 
 static BOOLEAN load_probe (RTMCLASSP module, LONG number)
 {
@@ -19,6 +29,11 @@ VOID test_lfo_update_var (RTMCLASSP var, UWORD variable, LONG value, BOOL resend
 {
 	MSG_SET_VAR msg;
 
+	if (recording)
+	{
+		if (sent_count < 512) sent[sent_count++] = variable;
+		return;
+	}
 	if (variable != VAR_SET_LFA) return;
 	msg.variable = variable;
 	msg.value = value;
@@ -88,6 +103,54 @@ int test_lfo (FILE *out)
 	if (loads[0] != 0 || loads[1] != 0)
 	{
 		fputs ("FAIL nested LFO setup publications\n", out);
+		failures++;
+	}
+
+	/* LFB publishes and listens to its own variable block only. */
+	states[1].index = 1;
+	recording = TRUE;
+	sent_count = 0;
+	send_messages (&modules[1]);
+	recording = FALSE;
+	if (!was_sent (VAR_SET_LFB) || !was_sent (VAR_LFB_ON1 + MAXLFOS - 1) ||
+	    !was_sent (VAR_LFB_VORZUR0 + MAXSIGNALS - 1) || !was_sent (VAR_LFB_QUADPOS1 + 1) ||
+	    was_sent (VAR_SET_LFA) || was_sent (VAR_LFA_ON1) || was_sent (VAR_MTR_ACC0))
+	{
+		fputs ("FAIL LFB publishes its own variables\n", out);
+		failures++;
+	}
+
+	loads[1] = 0;
+	msg.variable = VAR_SET_LFA;
+	msg.value = 3;
+	message (&modules[1], SET_VAR, &msg);
+	msg.variable = VAR_LFA_PAUSE;
+	msg.value = 1;
+	message (&modules[1], SET_VAR, &msg);
+	if (loads[1] != 0 || states[1].pause)
+	{
+		fputs ("FAIL LFB reacts to LFA variables\n", out);
+		failures++;
+	}
+	msg.variable = VAR_SET_LFB;
+	msg.value = 4;
+	message (&modules[1], SET_VAR, &msg);
+	msg.variable = VAR_LFB_PAUSE;
+	message (&modules[1], SET_VAR, &msg);
+	msg.variable = VAR_LFB_ON1 + 2;
+	msg.value = 0;
+	states[1].quelle[2].an = 1;
+	message (&modules[1], SET_VAR, &msg);
+	if (loads[1] != 1 || last_loaded[1] != 4 || !states[1].pause || states[1].quelle[2].an)
+	{
+		fputs ("FAIL LFB variable handling\n", out);
+		failures++;
+	}
+
+	if (VAR_LFB_VORZUR0 < VAR_ED4_PLAY || VAR_LFB_VORZUR0 + MAXSIGNALS > MAXSYSVARS ||
+	    VAR_LFB_PANBREITE1 != VAR_LFB_ZOOM0 + MAXSIGNALS + 4)
+	{
+		fputs ("FAIL LFB variable layout\n", out);
 		failures++;
 	}
 	return failures;

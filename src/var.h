@@ -112,10 +112,10 @@ enum {VAR_VAR0 = 1,						/* bis zu 128 Systemvariablen */
 		VAR_LFB_VOLUME0		= VAR_LFB_MTR_POS0 + MAXSIGNALS,
 		/* LFB Zoomvorgabe */
 		VAR_LFB_ZOOM0			= VAR_LFB_VOLUME0 + MAXSIGNALS,
-		/* LFB Vor-und-ZurÅck Ausleseposition */
-		VAR_LFB_VORZUR0		= VAR_LFB_ZOOM0 + MAXSIGNALS,
+		/* Too small for MAXSIGNALS values; LFB_VORZUR0 is at the end */
+		VAR_LFB_VORZUR_OLD	= VAR_LFB_ZOOM0 + MAXSIGNALS,
 		/* LFB Panbreite */
-		VAR_LFB_PANBREITE1	= VAR_LFB_VORZUR0 +4,
+		VAR_LFB_PANBREITE1	= VAR_LFB_VORZUR_OLD +4,
 		/* LFB Panposition */
 		VAR_LFB_PANPOS1		= VAR_LFB_PANBREITE1 + 4,
 		/* LFB Quadro-Breite */
@@ -240,7 +240,9 @@ enum {VAR_VAR0 = 1,						/* bis zu 128 Systemvariablen */
 		VAR_SET_VAR, 
 		VAR_SET_VER,
 		VAR_TRA_TEMPO,
-		VAR_ED4_PLAY
+		VAR_ED4_PLAY,
+		/* LFB forward/back read position (moved to keep older numbers) */
+		VAR_LFB_VORZUR0
 		};
 
 /****** TYPES ****************************************************************/
