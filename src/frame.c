@@ -9,9 +9,12 @@
 
 typedef struct {
 	WORD method, handle, width, height, x, y, pad;
-	BOOLEAN valid;
+	BOOLEAN valid, screen_valid;
+	RECT screen_area;
 	MFDB bitmap;
 } FRAME;
+
+#define MAX_SCREEN_FRAMES 16
 
 LOCAL WORD method = FRAME_AUTO, selected = FRAME_DIRECT, screen_handle;
 LOCAL WORD physical_handle;
@@ -21,6 +24,8 @@ LOCAL VOID *screen_memory, *screen_buffer;
 LOCAL VOID *logical_screen;
 LOCAL LONG screen_size;
 LOCAL FRAME *active;
+LOCAL FRAME *screen_frames[MAX_SCREEN_FRAMES];
+LOCAL BOOLEAN reuse_screen;
 LOCAL BOOLEAN redirected;
 LOCAL BOOLEAN initialized;
 LOCAL BOOLEAN probe_result;
@@ -407,6 +412,12 @@ done:
 
 GLOBAL VOID frame_term (VOID)
 {
+	WORD i;
+	for (i = 0; i < MAX_SCREEN_FRAMES; i++)
+	{
+		if (screen_frames[i]) screen_frames[i]->screen_valid = FALSE;
+		screen_frames[i] = NULL;
+	}
 	screen_restore ();
 	if (screen_memory) free (screen_memory);
 	screen_memory = screen_buffer = NULL;
@@ -611,6 +622,37 @@ LOCAL VOID frame_rects (WINDOWP window, CONST RECT *dirty, BOOLEAN seed)
 	}
 }
 
+/* Remember which window area of the shared screen buffer is current, so
+   display-object updates can skip copying the screen into the buffer. */
+LOCAL VOID screen_track (FRAME *frame, WINDOWP window, CONST RECT *dirty)
+{
+	WORD i, slot = -1;
+	RECT drawn = window->scroll, other;
+	BOOLEAN full = dirty && rc_intersect (dirty, &drawn) && drawn.w == window->scroll.w &&
+	               drawn.h == window->scroll.h;
+	if (!dirty) drawn.w = drawn.h = 0;
+	for (i = 0; i < MAX_SCREEN_FRAMES; i++)
+	{
+		if (screen_frames[i] == frame) slot = i;
+		else if (screen_frames[i] && screen_frames[i]->screen_valid)
+		{
+			other = screen_frames[i]->screen_area;
+			if (drawn.w > 0 && drawn.h > 0 && rc_intersect (&drawn, &other))
+				screen_frames[i]->screen_valid = FALSE;
+		}
+	}
+	if (slot < 0)
+		for (i = 0; i < MAX_SCREEN_FRAMES && slot < 0; i++)
+			if (!screen_frames[i]) { screen_frames[i] = frame; slot = i; }
+	if (full && slot >= 0 && frame_full_visible (window))
+	{
+		frame->screen_area = window->scroll;
+		frame->screen_valid = TRUE;
+	}
+	else if (!rc_equal (&frame->screen_area, &window->scroll) || !frame_full_visible (window))
+		frame->screen_valid = FALSE;
+}
+
 GLOBAL BOOLEAN frame_begin (WINDOWP window, CONST RECT *dirty)
 {
 	FRAME *frame;
@@ -642,7 +684,10 @@ GLOBAL BOOLEAN frame_begin (WINDOWP window, CONST RECT *dirty)
 		frame->x = window->scroll.x - frame->pad; frame->y = window->scroll.y;
 	}
 	else frame->x = frame->y = 0;
-	if (!frame->valid || frame->method == FRAME_SCREEN)
+	if (frame->method == FRAME_SCREEN && reuse_screen && frame->screen_valid &&
+	    rc_equal (&frame->screen_area, &window->scroll) && frame_full_visible (window))
+		;	/* The shared buffer still holds this window's last full redraw. */
+	else if (!frame->valid || frame->method == FRAME_SCREEN)
 	{
 		if (frame->method == FRAME_BITMAP) hide_mouse ();
 		frame_rects (window, dirty, TRUE);
@@ -687,7 +732,10 @@ GLOBAL VOID frame_end (WINDOWP window, CONST RECT *dirty)
 	RECT work;
 	if (!frame || active != frame) return;
 	if (frame->method == FRAME_SCREEN)
+	{
 		screen_restore ();
+		screen_track (frame, window, dirty);
+	}
 	else vdi_handle = screen_handle;
 	active = NULL;
 	if (frame->method == FRAME_BITMAP) hide_mouse ();
@@ -701,11 +749,23 @@ GLOBAL VOID frame_end (WINDOWP window, CONST RECT *dirty)
 		frame->valid = FALSE;
 }
 
+GLOBAL BOOLEAN frame_begin_display (WINDOWP window, CONST RECT *dirty)
+{
+	BOOLEAN framed;
+	reuse_screen = TRUE;
+	framed = frame_begin (window, dirty);
+	reuse_screen = FALSE;
+	return framed;
+}
+
 GLOBAL VOID frame_close (WINDOWP window)
 {
 	FRAME *frame;
+	WORD i;
 	if (!window || !window->frame) return;
 	frame = (FRAME *)window->frame;
+	for (i = 0; i < MAX_SCREEN_FRAMES; i++)
+		if (screen_frames[i] == frame) screen_frames[i] = NULL;
 	bitmap_close (frame);
 	free (frame);
 	window->frame = NULL;
@@ -784,6 +844,74 @@ GLOBAL VOID frame_v_recfl (WORD handle, WORD xy[4])
 	WORD copy[4];
 	memcpy (copy, xy, sizeof (copy)); translate (copy, 4);
 	if (!fill_copied (handle, copy)) vr_recfl (handle, copy);
+}
+
+/* The MFDB and origin that drawing currently lands in: the window bitmap
+   (method A) or the logical screen (B and C; B redirects it to a buffer). */
+LOCAL MFDB *draw_target (MFDB *screen, WORD *dx, WORD *dy, WORD *w, WORD *h)
+{
+	memset (screen, 0, sizeof (MFDB));
+	if (active && active->method == FRAME_BITMAP)
+	{
+		*dx = active->x; *dy = active->y;
+		*w = active->width + active->pad; *h = active->height;
+		return &active->bitmap;
+	}
+	*dx = *dy = 0; *w = screen_width; *h = screen_height;
+	return screen;
+}
+
+GLOBAL VOID frame_free_area (MFDB *buffer)
+{
+	if (buffer->fd_addr) free (buffer->fd_addr);
+	memset (buffer, 0, sizeof (MFDB));
+}
+
+/* Copy a fully drawn, fully clip-visible area of the drawing target into
+   buffer (allocated as needed). Returns FALSE if it cannot be captured. */
+GLOBAL BOOLEAN frame_save_area (MFDB *buffer, CONST RECT *area)
+{
+	MFDB screen, *target;
+	RECT part = *area;
+	WORD xy[8], dx, dy, w, h;
+	if (area->w <= 0 || area->h <= 0 || screen_planes <= 0 || !rc_intersect (&clip, &part) ||
+	    part.w != area->w || part.h != area->h) return FALSE;
+	target = draw_target (&screen, &dx, &dy, &w, &h);
+	if (area->x - dx < 0 || area->y - dy < 0 || area->x - dx + area->w > w ||
+	    area->y - dy + area->h > h) return FALSE;
+	if (!buffer->fd_addr || buffer->fd_w != area->w || buffer->fd_h != area->h ||
+	    buffer->fd_nplanes != screen_planes)
+	{
+		frame_free_area (buffer);
+		buffer->fd_wdwidth = (area->w + 15) / 16;
+		buffer->fd_addr = malloc ((LONG)buffer->fd_wdwidth * 2 * area->h * screen_planes);
+		if (!buffer->fd_addr) return FALSE;
+		buffer->fd_w = area->w; buffer->fd_h = area->h;
+		buffer->fd_nplanes = screen_planes; buffer->fd_stand = 0;
+	}
+	xy[0] = area->x - dx; xy[1] = area->y - dy;
+	xy[2] = xy[0] + area->w - 1; xy[3] = xy[1] + area->h - 1;
+	xy[4] = 0; xy[5] = 0; xy[6] = area->w - 1; xy[7] = area->h - 1;
+	vro_cpyfm (vdi_handle, S_ONLY, xy, target, buffer);
+	return TRUE;
+}
+
+/* Copy buffer back to area of the drawing target, limited to clip. */
+GLOBAL BOOLEAN frame_load_area (MFDB *buffer, CONST RECT *area)
+{
+	MFDB screen, *target;
+	RECT part = *area;
+	WORD xy[8], dx, dy, w, h;
+	if (!buffer->fd_addr || buffer->fd_w != area->w || buffer->fd_h != area->h ||
+	    buffer->fd_nplanes != screen_planes) return FALSE;
+	if (!rc_intersect (&clip, &part)) return TRUE;
+	target = draw_target (&screen, &dx, &dy, &w, &h);
+	xy[0] = part.x - area->x; xy[1] = part.y - area->y;
+	xy[2] = xy[0] + part.w - 1; xy[3] = xy[1] + part.h - 1;
+	xy[4] = part.x - dx; xy[5] = part.y - dy;
+	xy[6] = xy[4] + part.w - 1; xy[7] = xy[5] + part.h - 1;
+	vro_cpyfm (vdi_handle, S_ONLY, xy, buffer, target);
+	return TRUE;
 }
 
 GLOBAL VOID frame_v_pmarker (WORD handle, WORD count, WORD *xy)

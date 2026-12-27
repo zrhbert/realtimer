@@ -17,6 +17,7 @@ GLOBAL BOOLEAN frame_bitmap_default (WORD planes, BOOLEAN eddi);
 GLOBAL VOID frame_force (WORD method);
 GLOBAL BOOLEAN frame_display_dirty (WINDOWP window, RECT *dirty);
 GLOBAL BOOLEAN frame_begin (WINDOWP window, CONST RECT *dirty);
+GLOBAL BOOLEAN frame_begin_display (WINDOWP window, CONST RECT *dirty);
 GLOBAL BOOLEAN frame_replay (WINDOWP window, CONST RECT *dirty);
 GLOBAL VOID frame_end (WINDOWP window, CONST RECT *dirty);
 GLOBAL VOID frame_close (WINDOWP window);
@@ -28,5 +29,8 @@ GLOBAL VOID frame_vswr_mode (WORD handle, WORD mode);
 GLOBAL VOID frame_v_bar (WORD handle, WORD xy[4]);
 GLOBAL VOID frame_v_recfl (WORD handle, WORD xy[4]);
 GLOBAL VOID frame_v_pmarker (WORD handle, WORD count, WORD *xy);
+GLOBAL BOOLEAN frame_save_area (MFDB *buffer, CONST RECT *area);
+GLOBAL BOOLEAN frame_load_area (MFDB *buffer, CONST RECT *area);
+GLOBAL VOID frame_free_area (MFDB *buffer);
 
 #endif

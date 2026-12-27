@@ -1857,6 +1857,7 @@ PRIVATE BOOLEAN timeline_init_cube (WINDOWP window)
 		else high = size - 1;
 	}
 	status->timeline_cube_work = low;
+	SpaceBackgroundCache (cube);
 	status->timeline_cube = cube;
 	return TRUE;
 }

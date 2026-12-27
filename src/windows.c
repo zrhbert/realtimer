@@ -1074,7 +1074,7 @@ GLOBAL VOID draw_dispobjs (WINDOWP window)
     changed = frame_display_dirty (window, &r2);
     if (!changed) return;
     if (!frame_bitmap_window (window)) hide_mouse ();
-    framed = frame_begin (window, &r2);
+    framed = frame_begin_display (window, &r2);
     wh = window->handle;
     wind_get (wh, WF_FIRSTXYWH, &r1.x, &r1.y, &r1.w, &r1.h);
 

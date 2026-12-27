@@ -420,6 +420,56 @@ int test_frame (FILE *out)
 		}
 	}
 	frame_force (FRAME_DIRECT);
+	{
+		/* Saved areas come back exactly, limited to the current clip. */
+		RECT saved = {100, 100, 20, 10}, half = {100, 100, 10, 10}, big = {90, 90, 40, 30};
+		WORD black[4] = {100, 100, 109, 109}, all[4] = {90, 90, 129, 119};
+		WORD dark, light;
+		MFDB buffer = {0};
+		set_clip (TRUE, &big);
+		vswr_mode (vdi_handle, MD_REPLACE);
+		vsf_interior (vdi_handle, FIS_SOLID);
+		vsf_color (vdi_handle, WHITE);
+		vr_recfl (vdi_handle, all);
+		vsf_color (vdi_handle, BLACK);
+		vr_recfl (vdi_handle, black);
+		v_get_pixel (vdi_handle, 105, 105, &pixel, &dark);
+		v_get_pixel (vdi_handle, 115, 105, &pixel, &light);
+		set_clip (TRUE, &half);
+		if (frame_save_area (&buffer, &saved))
+		{
+			fputs ("FAIL frame_save_area captured an area outside the clip\n", out);
+			failures++;
+		}
+		set_clip (TRUE, &big);
+		if (!frame_save_area (&buffer, &saved))
+		{
+			fputs ("FAIL frame_save_area rejected a visible area\n", out);
+			failures++;
+		}
+		else
+		{
+			WORD a, b, c;
+			vsf_color (vdi_handle, WHITE);
+			vr_recfl (vdi_handle, black);
+			vsf_color (vdi_handle, BLACK);
+			vr_recfl (vdi_handle, (WORD[4]){110, 100, 119, 109});
+			half.y = 105; half.h = 5;
+			set_clip (TRUE, &half);
+			frame_load_area (&buffer, &saved);
+			v_get_pixel (vdi_handle, 105, 107, &pixel, &a);
+			v_get_pixel (vdi_handle, 105, 102, &pixel, &b);
+			v_get_pixel (vdi_handle, 115, 107, &pixel, &c);
+			if (a != dark || b != light || c == light)
+			{
+				fprintf (out, "FAIL frame_load_area restore/clip wrong: %d %d %d (dark %d light %d)\n",
+				         a, b, c, dark, light);
+				failures++;
+			}
+		}
+		frame_free_area (&buffer);
+		set_clip (TRUE, &area);
+	}
 	strcpy (app_path, old_path);
 	handle = vdi_handle;
 	if (handle) v_clsvwk (handle);

@@ -285,6 +285,7 @@ typedef struct spacestatus {
 	VOID		(*line_draw) (DISPOBJP dispobj);	/* Linien Zeichenroutine */
 	VOID		(*vol_draw)  (DISPOBJP dispobj);	/* Volume Zeichenroutine */
 	ProjectFn *projection;		/* Projektions-Routine */
+	VOID		*bg_cache;			/* Raumform-Hintergrund, siehe SpaceBackgroundCache */
 } SPACESTATUS;
 
 typedef union {
@@ -358,6 +359,7 @@ GLOBAL DISPOBJP CreateObjectDispobj (struct window *parent, WORD object, UINT va
 GLOBAL DISPOBJP CreateBarDispobj (struct window *parent, WORD type, WORD mode, RECT *area, UWORD var, STRING text);
 GLOBAL DISPOBJP CreateSpaceDispobj (struct window *parent, WORD type, WORD mode, RECT *area);
 GLOBAL DISPOBJP CreateCMOSpaceDispobj (struct window *parent, WORD type, WORD mode, RECT *area, WORD input_base);
+GLOBAL BOOLEAN SpaceBackgroundCache (DISPOBJP dispobj);
 GLOBAL DISPOBJP CreateED4SpaceDispobj (struct window *parent, WORD type, WORD mode, RECT *area);
 GLOBAL DISPOBJP CreateSODispobj (struct window *parent, WORD type, WORD mode, RECT *area);
 

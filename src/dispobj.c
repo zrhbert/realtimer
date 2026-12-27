@@ -352,6 +352,18 @@ LOCAL VOID SetEdgeF (EDGE_P e, WORD from, WORD to, WORD style, WORD begin, WORD 
 
 /****** FUNCTIONS ************************************************************/
 
+/* Gemerkter Hintergrund (geloeschte Flaeche + Raumform) eines Space-
+	Objekts. Gilt, solange die projizierten Eckpunkte relativ zur
+	Arbeitsflaeche und der sichtbare Ausschnitt gleich bleiben. */
+typedef struct {
+	MFDB		buffer;
+	POLY_P	form;
+	WORD		count, work_w, work_h;
+	RECT		area;					/* relativ zu dispobj->work */
+	POINT_2D	point[MAXVERTEX];	/* relativ zu dispobj->work */
+	BOOLEAN	valid;
+} SPACEBG;
+
 LOCAL DISPOBJP CreateDispobj (WINDOWP parent, RECT *work)
 {
 	/* Create a new Dispobj object, initialize default functions */
@@ -1760,6 +1772,11 @@ LOCAL VOID	DeleteSpace	(DISPOBJP dispobj)
 {
 	SPACESTATP 	status = &dispobj->status->space;
 
+	if (status->bg_cache)
+	{
+		frame_free_area (&((SPACEBG *)status->bg_cache)->buffer);
+		mem_free (status->bg_cache);
+	}
 	if (!status->shared_persp)
 	{
 		mem_free (status->xwin);
@@ -2499,6 +2516,65 @@ LOCAL VOID DrawTopSpace (DISPOBJP dispobj)
 	top_overlay (dispobj, &layout, status->position);
 }
 
+GLOBAL BOOLEAN SpaceBackgroundCache (DISPOBJP dispobj)
+{
+	SPACESTATP status = &dispobj->status->space;
+	if (status->bg_cache) return TRUE;
+	status->bg_cache = mem_alloc (sizeof (SPACEBG));
+	if (!status->bg_cache) return FALSE;
+	mem_set (status->bg_cache, 0, (UWORD) sizeof (SPACEBG));
+	return TRUE;
+}
+
+/* Hintergrund und Raumform zeichnen, bei unveraenderter Projektion als
+	eine Rasterkopie statt Loeschen und vieler Linienaufrufe. */
+LOCAL BOOLEAN space_background (DISPOBJP dispobj)
+{
+	SPACESTATP	status = &dispobj->status->space;
+	SPACEBG		*bg = (SPACEBG *)status->bg_cache;
+	POLY_P		form = status->spaceform;
+	POINT_2D		point[MAXVERTEX];
+	RECT			work = dispobj->work, area = work;
+	WORD			i, margin = 1, right, bottom;
+	BOOLEAN		same;
+
+	if (!bg || !form || status->arrows || form->num_vertices > MAXVERTEX) return FALSE;
+	right = area.x + area.w; bottom = area.y + area.h;
+	for (i = 0; i < form->num_vertices; i++)
+	{
+		status->projection (dispobj, &form->vertex[i], &point[i]);
+		area.x = min (area.x, point[i].x); area.y = min (area.y, point[i].y);
+		right = max (right, point[i].x + 1); bottom = max (bottom, point[i].y + 1);
+		point[i].x -= work.x; point[i].y -= work.y;
+	}
+	for (i = 0; i < form->num_edges; i++)
+		margin = max (margin, form->edge[i].width / 2 + 1);
+	area.x -= margin; area.y -= margin;
+	area.w = right + margin - area.x; area.h = bottom + margin - area.y;
+	if (!rc_intersect (&clip, &area)) return TRUE;
+
+	same = bg->valid && bg->form == form && bg->count == form->num_vertices &&
+	       bg->work_w == work.w && bg->work_h == work.h &&
+	       bg->area.x == area.x - work.x && bg->area.y == area.y - work.y &&
+	       bg->area.w == area.w && bg->area.h == area.h;
+	for (i = 0; same && i < form->num_vertices; i++)
+		same = bg->point[i].x == point[i].x && bg->point[i].y == point[i].y;
+	if (same && frame_load_area (&bg->buffer, &area)) return TRUE;
+
+	clr_area (&area);
+	draw_polygon (dispobj, form);
+	bg->valid = frame_save_area (&bg->buffer, &area);
+	if (bg->valid)
+	{
+		bg->form = form; bg->count = form->num_vertices;
+		bg->work_w = work.w; bg->work_h = work.h;
+		bg->area.x = area.x - work.x; bg->area.y = area.y - work.y;
+		bg->area.w = area.w; bg->area.h = area.h;
+		for (i = 0; i < form->num_vertices; i++) bg->point[i] = point[i];
+	}
+	return TRUE;
+}
+
 LOCAL VOID DrawSpace (DISPOBJP dispobj)
 {
 	SPACESTATP	status = &dispobj->status->space;
@@ -2521,7 +2597,7 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 		return;
 	}
 
-	if (new)
+	if (new && !space_background (dispobj))
 	{
 		clr_area (&dispobj->work);
 		/* Raumform zeichnen  */
@@ -2872,7 +2948,7 @@ LOCAL  VOID multiline_3d (DISPOBJP dispobj, POS_3D *point[], WORD points)
 
 LOCAL  VOID draw_polygon	(DISPOBJP dispobj, POLY_P poly)
 {
-	WORD		v, e, 
+	WORD		v, e, count = 0,
 				num_vertices = poly->num_vertices,
 				num_edges = poly->num_edges;
 	POS_3D	*vertex = poly->vertex;
@@ -2880,7 +2956,7 @@ LOCAL  VOID draw_polygon	(DISPOBJP dispobj, POLY_P poly)
 	SPACESTATP	status = &dispobj->status->space;
 	ProjectFn	*projection = status->projection;
 	POINT_2D		proj[MAXVERTEX];
-	WORD		pxyarray[4];
+	WORD		pxyarray[128], last_to = -1;
 	WORD			line_style = -1,
 					begin_style = -1,
 					end_style = -1,
@@ -2892,28 +2968,43 @@ LOCAL  VOID draw_polygon	(DISPOBJP dispobj, POLY_P poly)
 		projection (dispobj, vertex++, &proj[v]);
 	} /* for vertex */
 	
-	for (e = 0; e < num_edges; e++) {
+	for (e = 0; e < num_edges; e++, edge++) {
+		BOOLEAN same = line_style == edge->line_style &&
+		               begin_style == edge->begin_style && end_style == edge->end_style &&
+		               color == edge->color && width == edge->width;
 
-		/* Linien-Attribute setzen, wenn nötig */
+		/* Aneinanderhaengende SOLID-Kanten gleicher Attribute als ein
+			Polyline-Aufruf: jeder VDI-Aufruf kostet unter EmuTOS viel. */
+		if (count > 0 && same && edge->line_style == SOLID &&
+		    edge->from == last_to && count < 64)
+		{
+			pxyarray[count*2] = proj[edge->to].x;
+			pxyarray[count*2+1] = proj[edge->to].y;
+			count++;
+			last_to = edge->to;
+			continue;
+		}
+		if (count > 1) v_pline (vdi_handle, count, pxyarray);
+
+		/* Linien-Attribute setzen, wenn n�tig */
 		if (line_style != edge->line_style)
-			vsl_type (vdi_handle, edge->line_style);
+			vsl_type (vdi_handle, line_style = edge->line_style);
 		if ((begin_style != edge->begin_style) ||
 				(end_style != edge->end_style))
-			vsl_ends (vdi_handle, edge->begin_style, end_style);
+			vsl_ends (vdi_handle, begin_style = edge->begin_style, end_style = edge->end_style);
 		if (color != edge->color)
-			vsl_color (vdi_handle, edge->color);
+			vsl_color (vdi_handle, color = edge->color);
 		if (width != edge->width)
-			vsl_width (vdi_handle, edge->width);
+			vsl_width (vdi_handle, width = edge->width);
 
-		/* Punkte einsetzen für v_pline */
 		pxyarray[0] = proj[edge->from].x;
 		pxyarray[1] = proj[edge->from].y;
 		pxyarray[2] = proj[edge->to].x;
 		pxyarray[3] = proj[edge->to].y;
-		
-		v_pline( vdi_handle, 2, pxyarray );
-		edge++;	/* Nächste Kante */
+		count = 2;
+		last_to = edge->to;
 	} /* for edge */
+	if (count > 1) v_pline (vdi_handle, count, pxyarray);
 	
 } /* draw_polygon */
 

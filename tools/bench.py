@@ -351,8 +351,13 @@ def main():
         s.run_command("key ctrl+space")
         s.run_command("screenshot bench-%s-transport" % tag)
         if "puf" in options.open:
+            # A quick alt+p is often lost once playback loads the CPU.
             time.sleep(1)
-            s.run_command("key alt+p")
+            s.run_command("keydown alt")
+            time.sleep(0.5)
+            s.run_command("key p")
+            time.sleep(0.5)
+            s.run_command("keyup alt")
         time.sleep(SETTLE_SECS)
 
         # Read the current VBL count to position the end-of-window breakpoint.
