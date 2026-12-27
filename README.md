@@ -21,8 +21,9 @@ interactive [ST-Guide hypertext](HELP/REALTIM5.HYP). Run EHypView
 to open a module's help page from its Help button or the Help menu. The
 ARAnyM launcher installs it as `ST-GUIDE.ACC` for single-tasking TOS; use
 `--ehypview` with the Hatari launcher to install it in the GEMDOS workspace.
-The
-plain [ST-Guide source](HELP/REALTIM5.STG) is generated alongside the binary.
+Module requests send `REALTIM5.HYP` followed by a separate node name (for
+example `REALTIM5.HYP LFO`). The plain
+[ST-Guide source](HELP/REALTIM5.STG) is generated alongside the binary.
 Regenerate both with `python3 tools/build_help.py`; check them with `make help-docs`.
 
 ## Flicker-free displays

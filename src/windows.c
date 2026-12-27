@@ -437,10 +437,10 @@ LOCAL VOID get_work (WINDOWP window, BOOLEAN work)
 LOCAL VOID edit_object (WINDOWP window, WORD key, WORD kind)
 
 {
-  BOOLEAN init;
+  BOOLEAN init, numeric = FALSE;
   TEDINFO *ptedinfo;
   BYTE    *p;
-  WORD    ch;
+  WORD    ch, obj;
 
   if (window->edit_obj == NIL) window->edit_obj = 0;
 
@@ -449,15 +449,16 @@ LOCAL VOID edit_object (WINDOWP window, WORD key, WORD kind)
     {
       if (kind == EDINIT)
       {
-        numeric_field_edit (window->object, window->edit_obj, TRUE);
-        if (window->edit_inx >= 0 && OB_TYPE (window->object, window->edit_obj) == G_FTEXT)
+        numeric = numeric_field_edit (window->object, window->edit_obj, TRUE);
+        if (numeric)
         {
-          TEDINFO *ted = window->object[window->edit_obj].ob_spec.tedinfo;
-          if (ted && window->edit_inx > strlen (ted->te_ptext))
-            window->edit_inx = strlen (ted->te_ptext);
+          obj = window->edit_obj;
+          window->edit_inx = strlen (window->object[obj].ob_spec.tedinfo->te_ptext);
+          window->edit_obj = 0;
+          draw_object (window, obj);
+          window->edit_obj = obj;
         }
       }
-      if (kind == EDEND) numeric_field_edit (window->object, window->edit_obj, FALSE);
       init = (kind == EDINIT) && (window->edit_inx >= 0);
 
       if (init)
@@ -473,6 +474,13 @@ LOCAL VOID edit_object (WINDOWP window, WORD key, WORD kind)
       objc_edit (window->object, window->edit_obj, key, &window->edit_inx, kind);
 
       if (init) *p = ch;
+      if (kind == EDEND && numeric_field_edit (window->object, window->edit_obj, FALSE))
+      {
+        obj = window->edit_obj;
+        window->edit_obj = 0;
+        draw_object (window, obj);
+        window->edit_obj = obj;
+      }
     } /* if, if */
 } /* edit_object */
 
@@ -2519,6 +2527,11 @@ GLOBAL VOID draw_object_area (WINDOWP window, WORD obj, CONST RECT *area)
 
       wh = window->handle;
 
+      if (area == NULL && numeric_field_text (window->object, obj))
+      {
+        WORD parent = field_draw_parent (window->object, obj);
+        if (parent != obj) obj = parent;
+      }
       get_border (window, obj, &border);
       if ((area != NULL) && ! rc_intersect (area, &border))
         border.w = border.h = 0;

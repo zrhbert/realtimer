@@ -349,7 +349,7 @@ int test_help (FILE *out)
 	else
 	{
 		memcpy (&keyword, &words[3], sizeof (keyword));
-		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP*CMI") != 0)
+		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP CMI") != 0)
 		{
 			fputs ("FAIL ST-Guide path selects the CMI node\n", out);
 			failures++;
@@ -358,7 +358,7 @@ int test_help (FILE *out)
 	if (help_rtm ("ED4 Sound Object"))
 	{
 		memcpy (&keyword, &words[3], sizeof (keyword));
-		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP*ED4") != 0)
+		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP ED4") != 0)
 		{
 			fputs ("FAIL ST-Guide editor title selects the ED4 node\n", out);
 			failures++;
@@ -367,11 +367,22 @@ int test_help (FILE *out)
 	if (help_rtm ("CMO_1"))
 	{
 		memcpy (&keyword, &words[3], sizeof (keyword));
-		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP*CMO") != 0)
+		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP CMO") != 0)
 		{
 			fputs ("FAIL ST-Guide instance title selects the CMO node\n", out);
 			failures++;
 		}
+	}
+	if (!help_rtm ("LFO"))
+	{
+		fputs ("FAIL ST-Guide receives LFO module help\n", out);
+		failures++;
+	}
+	else
+	{
+		memcpy (&keyword, &words[3], sizeof (keyword));
+		if (!keyword || strcmp (keyword, "C:\\HELP\\REALTIM5.HYP LFO") != 0)
+		{ fputs ("FAIL ST-Guide path and LFO node are separate arguments\n", out); failures++; }
 	}
 	if (!help_rtm ("UNKNOWN") || destination != 7 || words[0] != AC_HELP)
 	{

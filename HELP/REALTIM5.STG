@@ -12,8 +12,8 @@ Modules: @{TRA link TRA}, @{PUF link PUF}, @{MAN link MAN}, @{VAR link VAR}, @{G
 Modules: @{WIN link WIN}, @{CMI link CMI}, @{CMO link CMO}, @{KOO link KOO}, @{A3D link A3D}, @{ED4 link ED4}
 Modules: @{EC4 link EC4}, @{ED4OBJ link ED4OBJ}, @{PUFED4 link PUFED4}, @{MAA link MAA}, @{MAE link MAE}, @{MTR link MTR}
 Modules: @{LFO link LFO}, @{SPG link SPG}, @{SPO link SPO}, @{SPS link SPS}, @{SYN link SYN}, @{PAR link PAR}
-Modules: @{EFF link EFF}, @{COI link COI}, @{POW link POW}, @{BIG link BIG}, @{LOGIN link LOGIN}, @{SPEICHERN link SPEICHERN}
-Modules: @{REALTIMER link REALTIMER}
+Modules: @{EFF link EFF}, @{COI link COI}, @{COO link COO}, @{POW link POW}, @{BIG link BIG}, @{LOGIN link LOGIN}
+Modules: @{SPEICHERN link SPEICHERN}, @{REALTIMER link REALTIMER}
 @endnode
 
 @node "TRA" "Transport"
@@ -339,6 +339,22 @@ Related: @{MAN link MAN}, @{VAR link VAR}.
 @node "COI" "Not implemented"
 COI is a menu placeholder. It has no compiled module implementation in
 the standard build.
+
+MIDI controller input is handled by VAR. Incoming controllers become
+the system variables Ctrl 0-127, and the standard VAR setup routes
+controllers 0-31 to VAR 0-31.
+
+Related: @{COO link COO}, @{VAR link VAR}.
+@endnode
+
+@node "COO" "Not implemented"
+COO (Controller Out) is the output counterpart of COI. Its menu entry and
+desktop icon are disabled placeholders, and no module source exists.
+
+Controller output is currently provided by LFO, which has a controller
+output port and channel, and by CMO, which sends MIDI.
+
+Related: @{COI link COI}, @{LFO link LFO}, @{CMO link CMO}.
 @endnode
 
 @node "POW" "Not in standard build"

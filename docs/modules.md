@@ -329,6 +329,22 @@ Related: [MAN](#man), [VAR](#var).
 COI is a menu placeholder. It has no compiled module implementation in
 the standard build.
 
+MIDI controller input is handled by VAR. Incoming controllers become
+the system variables Ctrl 0-127, and the standard VAR setup routes
+controllers 0-31 to VAR 0-31.
+
+Related: [COO](#coo), [VAR](#var).
+
+## COO - Not implemented
+
+COO (Controller Out) is the output counterpart of COI. Its menu entry and
+desktop icon are disabled placeholders, and no module source exists.
+
+Controller output is currently provided by LFO, which has a controller
+output port and channel, and by CMO, which sends MIDI.
+
+Related: [COI](#coi), [LFO](#lfo), [CMO](#cmo).
+
 ## POW - Not in standard build
 
 POW is present in the source tree but is not included in the standard

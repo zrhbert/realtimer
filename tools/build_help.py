@@ -68,7 +68,8 @@ def stg(nodes, names):
 
 
 def number(value):
-    return struct.pack(">BB", value // 255 + 1, value % 255 + 1)
+    # HYP stores base-255 digits low first, with each digit biased by one.
+    return struct.pack("BB", value % 255 + 1, value // 255 + 1)
 
 
 def node_data(name, title, body, nodes, names):

@@ -541,6 +541,44 @@ LOCAL BOOLEAN numeric_field (TEDINFO *ted)
 	return digit || p != ted->te_pvalid;
 }
 
+GLOBAL BOOLEAN numeric_field_text (OBJECT *tree, WORD obj)
+{
+	if (!tree || obj <= 0 || (OB_TYPE (tree, obj) != G_FTEXT &&
+	    OB_TYPE (tree, obj) != G_FBOXTEXT)) return FALSE;
+	return numeric_field (tree[obj].ob_spec.tedinfo);
+}
+
+GLOBAL VOID numeric_field_normalize (CONST CHAR *text, CHAR *value, WORD size)
+{
+	WORD n = 0;
+	if (size <= 0) return;
+	if (text)
+		while (*text && n < size - 1)
+		{
+			if (*text == '*' && strspn (text + 1, " _") == strlen (text + 1)) break;
+			if (*text != ' ' && *text != '_') value[n++] = *text;
+			text++;
+		}
+	value[n] = 0;
+}
+
+GLOBAL WORD field_draw_parent (OBJECT *tree, WORD obj)
+{
+	WORD parent = obj, next, count = 0;
+	if (!tree || obj <= 0) return obj;
+	while (parent > 0 && count++ < 1000)
+	{
+		next = tree[parent].ob_next;
+		if (next <= 0) break;
+		if (tree[next].ob_tail == parent && (OB_TYPE (tree, next) == G_BOX ||
+		    OB_TYPE (tree, next) == G_IBOX))
+			return next;
+		if (tree[next].ob_tail == parent) break;
+		parent = next;
+	}
+	return obj;
+}
+
 LOCAL BOOLEAN numeric_text (CONST CHAR *text)
 {
 	BOOLEAN digit = FALSE;
@@ -575,19 +613,19 @@ LOCAL VOID numeric_display (TEDINFO *ted)
 	strcpy (ted->te_ptext, value);
 }
 
-GLOBAL VOID numeric_field_edit (OBJECT *tree, WORD obj, BOOLEAN editing)
+GLOBAL BOOLEAN numeric_field_edit (OBJECT *tree, WORD obj, BOOLEAN editing)
 {
 	TEDINFO *ted;
 	CHAR *text, *first;
 	WORD i;
-	if (!tree || obj <= 0) return;
-	if (OB_TYPE (tree, obj) != G_FTEXT && OB_TYPE (tree, obj) != G_FBOXTEXT) return;
+	if (!tree || obj <= 0) return FALSE;
+	if (OB_TYPE (tree, obj) != G_FTEXT && OB_TYPE (tree, obj) != G_FBOXTEXT) return FALSE;
 	ted = tree[obj].ob_spec.tedinfo;
-	if (!numeric_field (ted)) return;
+	if (!numeric_field (ted)) return FALSE;
 	text = ted->te_ptext;
 	if (editing)
 	{
-		if (*text && !numeric_text (text) && strspn (text, "_") != strlen (text)) return;
+		if (*text && !numeric_text (text) && strspn (text, "_") != strlen (text)) return FALSE;
 		editing_numeric = ted;
 		first = text;
 		while (*first == ' ') first++;
@@ -600,6 +638,7 @@ GLOBAL VOID numeric_field_edit (OBJECT *tree, WORD obj, BOOLEAN editing)
 		numeric_display (ted);
 		if (editing_numeric == ted) editing_numeric = NULL;
 	}
+	return TRUE;
 }
 
 GLOBAL VOID set_ptext (OBJECT *tree, WORD obj, BYTE *s)

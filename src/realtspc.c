@@ -1410,7 +1410,7 @@ GLOBAL BOOLEAN help_rtm (char *KeyWord  )
 	static CONST CHAR *names[] = {
 		"TRA", "PUF", "MAN", "VAR", "GEN", "GMI", "CMI", "CMO", "KOO", "A3D",
 		"ED4", "EC4", "MAA", "MAE", "MTR", "LFO", "SPG", "SPO", "SPS", "SYN",
-		"PAR", "EFF", "COI", "POW", "BIG", "LOGIN", "SPEICHERN", "REALTIMER", NULL
+		"PAR", "EFF", "COI", "COO", "POW", "BIG", "LOGIN", "SPEICHERN", "REALTIMER", NULL
 	};
 
 	if (!KeyWord) return FALSE;
@@ -1437,7 +1437,7 @@ GLOBAL BOOLEAN help_rtm (char *KeyWord  )
 		if (acc_id >= 0)
 		{
 			CHAR *path = help_path;
-			snprintf (help_path, sizeof (help_path), "%sHELP\\REALTIM5.HYP*%s", app_path, help_key);
+			snprintf (help_path, sizeof (help_path), "%sHELP\\REALTIM5.HYP %s", app_path, help_key);
 			for (c = help_path; *c; c++) if (*c == '/') *c = '\\';
 			msg_buff[0] = 0x4711; /* VA_START */
 			msg_buff[1] = gl_apid;

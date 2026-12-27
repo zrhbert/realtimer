@@ -2,12 +2,18 @@
 #include <mint/cookie.h>
 
 static int test_window_getcookie (long name, long *value);
+static short test_window_objc_edit (OBJECT *tree, short object, short key, short *index, short kind);
 #define Getcookie test_window_getcookie
+#undef objc_edit
+#define objc_edit test_window_objc_edit
 #include "../src/windows.c"
 #undef Getcookie
+#undef objc_edit
 
 static long cookie_name;
 static BOOLEAN simulate_cookie;
+static BOOLEAN capture_edit;
+static WORD edit_index, edit_kind;
 
 static int test_window_getcookie (long name, long *value)
 {
@@ -18,6 +24,44 @@ static int test_window_getcookie (long name, long *value)
 		return 0;
 	}
 	return Getcookie (name, value);
+}
+
+static short test_window_objc_edit (OBJECT *tree, short object, short key, short *index, short kind)
+{
+	if (capture_edit) { edit_index = *index; edit_kind = kind; return 1; }
+	return mt_objc_edit (tree, object, key, index, kind, aes_global);
+}
+
+static WORD test_numeric_edit_cursor (FILE *out)
+{
+	OBJECT tree[2] = {0};
+	TEDINFO ted = {0};
+	CHAR value[8] = "    12", template[] = "______", validation[] = "999999";
+	WINDOW window = {0};
+	WORD failures = 0;
+	tree[1].ob_type = G_FTEXT; tree[1].ob_flags = EDITABLE | LASTOB; tree[1].ob_spec.tedinfo = &ted;
+	ted.te_ptext = value; ted.te_ptmplt = template; ted.te_pvalid = validation; ted.te_txtlen = sizeof (value);
+	window.object = tree; window.flags = WI_MODELESS; window.edit_obj = 1; window.edit_inx = 4;
+	capture_edit = TRUE;
+	edit_object (&window, 0, EDINIT);
+	if (edit_kind != EDINIT || edit_index != 2 || strcmp (value, "12") != 0)
+	{ fputs ("FAIL numeric edit did not left-align and place cursor after the value\n", out); failures++; }
+	edit_object (&window, 0, EDEND);
+	if (edit_kind != EDEND || strcmp (value, "    12") != 0)
+	{ fputs ("FAIL numeric edit did not restore display alignment\n", out); failures++; }
+	capture_edit = FALSE;
+	return failures;
+}
+
+static WORD test_field_parent (FILE *out)
+{
+	OBJECT tree[4] = {0};
+	tree[0].ob_head = 1; tree[0].ob_tail = 1; tree[0].ob_type = G_BOX;
+	tree[1].ob_next = 0; tree[1].ob_head = 2; tree[1].ob_tail = 3; tree[1].ob_type = G_BOX;
+	tree[2].ob_next = 3; tree[3].ob_next = 1;
+	if (field_draw_parent (tree, 2) != 1 || field_draw_parent (tree, 3) != 1)
+	{ fputs ("FAIL numeric field did not find its enclosing redraw box\n", out); return 1; }
+	return 0;
 }
 
 static VOID menu_tree (OBJECT *tree)
@@ -95,5 +139,7 @@ int test_window_limit (FILE *out)
 	{ fputs ("FAIL Geneva AES window capacity\n", out); failures++; }
 	simulate_cookie = FALSE;
 	failures += test_menu_dropdowns (out);
+	failures += test_numeric_edit_cursor (out);
+	failures += test_field_parent (out);
 	return failures;
 }

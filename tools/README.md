@@ -266,7 +266,8 @@ to that boot disk's root. The workspace is the GEMDOS C: drive when launched wit
 `--hatari-opts '--gemdos-drive C --scsi 0=none'`; the file is then
 `C:\HELP\REALTIM5.HYP`. In ARAnyM it is synced to `C:\HELP\REALTIM5.HYP`;
 with `--hostfs` it is `H:\HELP\REALTIM5.HYP`. The module Help buttons send
-the matching node to EHypView when it is running.
+the matching node to EHypView when it is running, as a separate argument
+after the file path: `C:\HELP\REALTIM5.HYP LFO`.
 
 From VS Code: task **Hatari: control session** (builds first, then opens
 the prompt in the terminal) or **Hatari: smoke test** (runs
@@ -446,7 +447,8 @@ Changes to the object tree's layout fall back to a full redraw.
 
 ### Module help
 
-Module help requires the optional PC_HELP accessory. Without it, a help
+Bundled module help opens in EHypView/ST-Guide when available. Other help
+keywords fall back to the optional PC_HELP accessory; without it, a help
 request displays one unavailable-help message. The bundled module help
 trees contain placeholder text and are not used as a fallback.
 

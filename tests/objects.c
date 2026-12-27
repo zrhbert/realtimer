@@ -392,6 +392,8 @@ int test_setup_actions (FILE *out)
 	controls[1].ob_spec.tedinfo = &field;
 	field.te_ptext = action_text;
 	field.te_txtlen = sizeof (action_text);
+	field.te_ptmplt = "___";
+	field.te_pvalid = "9";
 	controls[2].ob_type = controls[3].ob_type = G_BUTTON;
 	controls[2].ob_flags = SELECTABLE | DEFAULT;
 	controls[2].ob_spec.free_string = apply;
@@ -416,6 +418,15 @@ int test_setup_actions (FILE *out)
 	alert_choice = 3;
 	setup_alerts = 0;
 	setup_dialog_snapshot (&dialog);
+	{
+		CHAR value[] = "  1_";
+		WORD before = setup_alerts;
+		strcpy (action_text, value);
+		if (!setup_dialog_close (&dialog) || setup_alerts != before)
+		{ fputs ("FAIL setup formatting alone warns on close\n", out); failures++; }
+		strcpy (action_text, "1");
+		setup_dialog_snapshot (&dialog);
+	}
 	if (strcmp (controls[2].ob_spec.free_string, "Apply") ||
 	    strcmp (controls[3].ob_spec.free_string, "Undo") ||
 	    (controls[2].ob_type >> 8) != 1 || (controls[3].ob_type >> 8) != 1 ||
@@ -423,6 +434,15 @@ int test_setup_actions (FILE *out)
 	{
 		fputs ("FAIL setup Apply/Undo labels and actions\n", out);
 		failures++;
+	}
+	{
+		WORD before = setup_alerts;
+		editing_setup.dummy = (VOID *)2L;
+		if (setup_dialog_close (&dialog) || setup_alerts != before + 1)
+		{ fputs ("FAIL setup raw changes after snapshot did not warn\n", out); failures++; }
+		editing_setup.dummy = (VOID *)1L;
+		setup_dialog_snapshot (&dialog);
+		setup_alerts = 0;
 	}
 	strcpy (action_text, "2");
 	if (setup_dialog_close (&dialog) || setup_alerts != 1)

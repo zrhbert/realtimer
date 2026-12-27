@@ -120,6 +120,7 @@ typedef struct
 typedef struct
 {
 	WORD count;
+	VOID *setup;
 	SETUP_FIELD field[1];
 } SETUP_BASELINE;
 
@@ -248,6 +249,8 @@ GLOBAL VOID setup_dialog_free (WINDOWP window)
 {
 	if (window && window->setup_baseline)
 	{
+		if (((SETUP_BASELINE *)window->setup_baseline)->setup)
+			mem_free (((SETUP_BASELINE *)window->setup_baseline)->setup);
 		mem_free (window->setup_baseline);
 		window->setup_baseline = NULL;
 	}
@@ -256,6 +259,7 @@ GLOBAL VOID setup_dialog_free (WINDOWP window)
 GLOBAL VOID setup_dialog_snapshot (WINDOWP window)
 {
 	SETUP_BASELINE *baseline;
+	RTMCLASSP module = Module(window);
 	CHAR *next, *text;
 	LONG size;
 	WORD i, last, count = 0;
@@ -274,6 +278,12 @@ GLOBAL VOID setup_dialog_snapshot (WINDOWP window)
 	baseline = mem_alloc (size);
 	if (!baseline) return;
 	baseline->count = count;
+	baseline->setup = NULL;
+	if (module->setup_length && module->edited->setup)
+	{
+		baseline->setup = mem_alloc (module->setup_length);
+		if (baseline->setup) memcpy (baseline->setup, module->edited->setup, module->setup_length);
+	}
 	next = (CHAR *)(baseline->field + count);
 	count = 0;
 	for (i = 1; i <= last; i++)
@@ -296,15 +306,25 @@ PRIVATE BOOLEAN setup_dialog_dirty (WINDOWP window)
 	CHAR *text;
 	WORD i;
 	if (!setup_dialog_window (window)) return FALSE;
-	if (module->setup_length && module->actual->setup && module->edited->setup &&
-	    memcmp (module->actual->setup, module->edited->setup, module->setup_length) != 0)
-		return TRUE;
 	baseline = window->setup_baseline;
+	if (module->setup_length && module->actual->setup && module->edited->setup)
+	{
+		CONST VOID *previous = baseline && baseline->setup ? baseline->setup : module->actual->setup;
+		if (memcmp (previous, module->edited->setup, module->setup_length) != 0) return TRUE;
+	}
 	if (baseline)
 		for (i = 0; i < baseline->count; i++)
 		{
 			text = dialog_text (&window->object[baseline->field[i].object]);
-			if (!text || strcmp (text, baseline->field[i].text) != 0) return TRUE;
+			if (!text) return TRUE;
+			if (numeric_field_text (window->object, baseline->field[i].object))
+			{
+				CHAR a[128], b[128];
+				numeric_field_normalize (text, a, sizeof (a));
+				numeric_field_normalize (baseline->field[i].text, b, sizeof (b));
+				if (strcmp (a, b) != 0) return TRUE;
+			}
+			else if (strcmp (text, baseline->field[i].text) != 0) return TRUE;
 		}
 	return FALSE;
 }
@@ -435,7 +455,14 @@ PRIVATE VOID update_setup_dialog_at (RTMCLASSP module, WINDOWP window)
 				break;
 			}
 			/* Restore backgrounds and overlapping borders in tree order. */
-			if (OB_TYPE (tree, i) == G_ICON || OB_TYPE (tree, i) == G_CICON ||
+			if (numeric_field_text (tree, i))
+			{
+				WORD parent = field_draw_parent (tree, i);
+				get_border (window, parent, &area);
+				snapshot[i].area = area;
+				snapshot[i].redraw = DIALOG_REGION;
+			}
+			else if (OB_TYPE (tree, i) == G_ICON || OB_TYPE (tree, i) == G_CICON ||
 			    OB_TYPE (tree, i) == G_IMAGE || OB_TYPE (tree, i) == G_STRING ||
 			    OB_TYPE (tree, i) == G_TITLE || OB_TYPE (tree, i) == G_BOXTEXT ||
 			    OB_TYPE (tree, i) == G_FBOXTEXT ||
