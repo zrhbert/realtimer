@@ -447,6 +447,17 @@ LOCAL VOID edit_object (WINDOWP window, WORD key, WORD kind)
   if (window->flags & (WI_MODAL | WI_MODELESS))
     if (window->edit_obj != 0)
     {
+      if (kind == EDINIT)
+      {
+        numeric_field_edit (window->object, window->edit_obj, TRUE);
+        if (window->edit_inx >= 0 && OB_TYPE (window->object, window->edit_obj) == G_FTEXT)
+        {
+          TEDINFO *ted = window->object[window->edit_obj].ob_spec.tedinfo;
+          if (ted && window->edit_inx > strlen (ted->te_ptext))
+            window->edit_inx = strlen (ted->te_ptext);
+        }
+      }
+      if (kind == EDEND) numeric_field_edit (window->object, window->edit_obj, FALSE);
       init = (kind == EDINIT) && (window->edit_inx >= 0);
 
       if (init)

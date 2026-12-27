@@ -782,15 +782,32 @@ GLOBAL VOID set_nr_obj (WINDOWP window, LONG setupnr)
 	}
 } /* set_nr_obj */
 
+PRIVATE VOID setup_number_position (WINDOWP window, WORD *x, WORD *y)
+{
+	OBJECT *tree = window->object;
+	WORD i, last = find_flags (tree, ROOT, LASTOB);
+	RECT field;
+	for (i = window->exit_obj + 1; i <= last && i <= window->exit_obj + 4; i++)
+		if (OB_TYPE (tree, i) == G_FTEXT && (tree[i].ob_flags & EDITABLE))
+		{
+			objc_rect (tree, i, &field, FALSE);
+			*x = field.x; *y = field.y;
+			return;
+		}
+	*x = window->work.x; *y = window->work.y;
+}
+
 GLOBAL VOID set_store_obj (WINDOWP window, LONG setupnr)
 {
 	RTMCLASSP	module = window->module;
 	STRING		title;
+	WORD x, y;
 	
 	release_setup_button (window);
 
 	sprintf (title, "%s-Setup", module->object_name); 
-	dzahl(&setupnr, window->work.x + window->object[window->exit_obj].ob_x, window->work.y + window->object[window->exit_obj].ob_y, title);
+	setup_number_position (window, &x, &y);
+	dzahl(&setupnr, x, y, title);
 	
 	module->get_dbox(module);
 	module->get_edit(module);
@@ -803,11 +820,13 @@ GLOBAL VOID set_recall_obj (WINDOWP window, LONG setupnr)
 {
 	RTMCLASSP	module = window->module;
 	STRING		title;
+	WORD x, y;
 	
 	release_setup_button (window);
 
 	sprintf (title, "%s-Setup", module->object_name); 
-	dzahl(&setupnr, window->work.x + window->object[window->exit_obj].ob_x, window->work.y + window->object[window->exit_obj].ob_y, title);
+	setup_number_position (window, &x, &y);
+	dzahl(&setupnr, x, y, title);
 
 	module->set_setnr(module, setupnr);
 	update_setup_dialog_at (module, window);

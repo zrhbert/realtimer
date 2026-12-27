@@ -489,7 +489,9 @@ with the TT build and test floating-point state across MIDI timer interrupts.
 for a 4200-VBL window, ~59 s, on an emulated TT at normal speed) with
 Hatari's cycle-exact CPU profiler, and prints the top functions by
 exclusive cycles (program, EmuTOS ROM and other-RAM shares separated).
-Use `--open a3d cmo` to include those module windows before measurement.
+Use `--open a3d cmo puf ed4` to include those module windows before measurement.
+The report also prints PUF timeline callbacks/s and shared display-object
+callbacks/s when those functions execute in the measured window.
 Use `--nvdi` to clone the saved Hatari SCSI boot disk (which installs NVDI)
 and mount an isolated copy of the program and its saved GEN setup/window
 layout as G:. This matches the interactive Hatari configuration instead of

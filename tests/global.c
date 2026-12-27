@@ -141,6 +141,23 @@ int test_global (FILE *out)
 	int failures = 0;
 
 	{
+		OBJECT field[2] = {0};
+		TEDINFO ted = {0};
+		CHAR value[8] = "", template[] = "_____", validation[] = "99999";
+		field[1].ob_type = G_FTEXT; field[1].ob_spec.tedinfo = &ted;
+		ted.te_ptext = value; ted.te_ptmplt = template; ted.te_pvalid = validation; ted.te_txtlen = sizeof (value);
+		set_ptext (field, 1, "12");
+		if (strcmp (value, "   12") != 0)
+		{ fputs ("FAIL numeric field did not right-align and suppress underscores\n", out); failures++; }
+		numeric_field_edit (field, 1, TRUE);
+		if (strcmp (value, "12") != 0)
+		{ fputs ("FAIL numeric field did not restore normal editing alignment\n", out); failures++; }
+		numeric_field_edit (field, 1, FALSE);
+		if (strcmp (value, "   12") != 0)
+		{ fputs ("FAIL numeric field did not restore display alignment\n", out); failures++; }
+	}
+
+	{
 		OBJECT menu[6] = {0};
 		MKINFO key = {0};
 		WORD title, item;

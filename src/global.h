@@ -302,6 +302,7 @@ GLOBAL BOOLEAN get_checkbox _((OBJECT *tree, WORD obj));
 GLOBAL VOID    set_rbutton  _((OBJECT *tree, WORD obj, WORD lower, WORD upper));
 GLOBAL WORD    get_rbutton  _((OBJECT *tree, WORD obj));
 GLOBAL VOID    set_ptext    _((OBJECT *tree, WORD obj, BYTE *s));
+GLOBAL VOID numeric_field_edit (OBJECT *tree, WORD obj, BOOLEAN editing);
 GLOBAL VOID    get_ptext    _((OBJECT *tree, WORD obj, BYTE *s));
 GLOBAL VOID    menu_check   _((OBJECT *tree, WORD obj, BOOLEAN checkit));
 GLOBAL VOID    menu_enable  _((OBJECT *tree, WORD obj, BOOLEAN enableit));

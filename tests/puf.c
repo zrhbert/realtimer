@@ -258,7 +258,10 @@ int test_puf_timeline_render (FILE *out)
 	POINT_2D point;
 	SPACESTATP space;
 	RECT cube_work;
+	LONG updates;
 	int i, different_text, different_cube, next_fits, failures = 0;
+	if (PUF_DEFAULT_ZOOM != 1)
+	{ fputs ("FAIL PUF default event width is not one\n", out); failures++; }
 
 	if (appl_init () < 0)
 	{
@@ -448,8 +451,9 @@ int test_puf_timeline_render (FILE *out)
 	display_window.doc.w = 1000;
 	capture_redraws = TRUE;
 	redraw_count = 0;
+	updates = puf_display_updates;
 	timeline_update (&display_window, &display);
-	if (redraw_count)
+	if (redraw_count || puf_display_updates != updates)
 	{
 		fputs ("FAIL PUF unchanged values avoid any redraw\n", out);
 		failures++;
@@ -457,8 +461,9 @@ int test_puf_timeline_render (FILE *out)
 	samples[1].koor[0].volume = 12;
 	redraw_count = 0;
 	text_draws = 0;
+	updates = puf_display_updates;
 	timeline_update (&display_window, &display);
-	if (redraw_count || text_draws != 1)
+	if (redraw_count || text_draws != 1 || puf_display_updates != updates + 1)
 	{
 		fputs ("FAIL PUF volume-only redraw\n", out);
 		failures++;

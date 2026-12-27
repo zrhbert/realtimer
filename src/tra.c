@@ -82,6 +82,7 @@ V 1.00, 17.04.93
 #include "var.h"
 #include <msh_unit.h>		/* Deklarationen für MidiShare Library */
 #include <mint/osbind.h>
+#include <errno.h>
 #include "msh.h"
 
 #include "export.h"
@@ -198,6 +199,48 @@ PRIVATE OBJECT *tra_desk;						/* TRA-Desktop */
 PRIVATE WORD		instance_count = 0;			/* Anzahl der Instanzen */
 PRIVATE CONST WORD max_instances = 1;			/* Max Anzahl Instanzen */
 PRIVATE CONST STRING module_name = "TRA";		/* Name, für Extension etc. */
+
+PRIVATE BOOLEAN transport_state_file (STR128 filename)
+{
+	if (strlen (info_path) + sizeof ("TRA.STATE") > sizeof (STR128)) return FALSE;
+	sprintf (filename, "%sTRA.STATE", info_path);
+	return TRUE;
+}
+
+PRIVATE BOOLEAN transport_load_state (BOOLEAN *puf, BOOLEAN *ed4, BOOLEAN *big)
+{
+	STR128 filename;
+	FILE *file;
+	CHAR magic[8];
+	WORD a, b, c;
+	BOOLEAN ok;
+	*puf = *ed4 = *big = TRUE;
+	if (!transport_state_file (filename)) return FALSE;
+	file = fopen (filename, "r");
+	if (!file) return errno == ENOENT;
+	ok = fgets (magic, sizeof (magic), file) && strcmp (magic, "TRA1\n") == 0 &&
+	     fscanf (file, "%hd %hd %hd", &a, &b, &c) == 3 &&
+	     (a == 0 || a == 1) && (b == 0 || b == 1) && (c == 0 || c == 1);
+	if (fclose (file)) ok = FALSE;
+	if (ok) { *puf = a; *ed4 = b; *big = c; }
+	return ok;
+}
+
+PRIVATE BOOLEAN transport_save_state (BOOLEAN puf, BOOLEAN ed4, BOOLEAN big)
+{
+	STR128 filename, temporary;
+	FILE *file;
+	BOOLEAN ok;
+	if (!transport_state_file (filename) ||
+	    !file_sibling (filename, temporary, sizeof (temporary), ".TMP")) return FALSE;
+	file = fopen (temporary, "w");
+	if (!file) return FALSE;
+	ok = fprintf (file, "TRA1\n%d %d %d\n", puf != 0, ed4 != 0, big != 0) > 0;
+	if (fclose (file)) ok = FALSE;
+	if (ok) ok = replace_file (filename, temporary);
+	if (!ok) remove (temporary);
+	return ok;
+}
 
 PRIVATE RTMCLASSP	modulep[MAXMSAPPLS];		/* Zeiger auf Modul-Strukturen */
 PRIVATE WORD		refNums[2];				/* Index 1..max_instances, siehe init_midishare */					/* Referenznummern */
@@ -1943,9 +1986,14 @@ PRIVATE RTMCLASSP create (VOID)
 		send_variable(VAR_TRA_TEMPO, TEMPO_DEFAULT);
 		send_variable(VAR_TRA_CLICK, FALSE);
 		send_variable(VAR_TRA_STOP, TRUE);
-		send_variable(VAR_PUF_PLAY, TRUE);
-		send_variable(VAR_ED4_PLAY, TRUE);
-		send_variable(VAR_BIG_PLAY, TRUE);
+		{
+			BOOLEAN puf, ed4, big;
+			if (!transport_load_state (&puf, &ed4, &big))
+				hndl_alert (ERR_FILEFORMAT);
+			send_variable(VAR_PUF_PLAY, puf);
+			send_variable(VAR_ED4_PLAY, ed4);
+			send_variable(VAR_BIG_PLAY, big);
+		}
 		send_variable(VAR_RECORD, FALSE);
 		send_variable(VAR_SYNC_OUT, TRUE);
 
@@ -2140,6 +2188,12 @@ PUBLIC BOOLEAN term_mod (VOID)
 {
 	BOOLEAN	ok = TRUE;
 
+	if (tra_module && tra_module->status)
+	{
+		STAT_P status = tra_module->status;
+		if (!transport_save_state (status->puf_sync, status->ed4_sync, status->big_sync))
+			{ hndl_alert (ERR_MFWRITE); ok = FALSE; }
+	}
 	restore_click_sound (TRUE);
 	ok &= term_rsc_tra ();
 	return (ok);

@@ -134,11 +134,11 @@ V 1.00, 17.04.93
 #define PUF_PLOT_ROWS 16
 #define PUF_TRACK_HEIGHT (4 * PUF_LANE_HEIGHT + 8)
 #define PUF_CUBE_SIZE 48
-#define PUF_DEFAULT_ZOOM 4
+#define PUF_DEFAULT_ZOOM 1
 #define PUF_DEFAULT_HEIGHT 18
 #define PUF_MIN_HEIGHT 10
 #define PUF_MAX_HEIGHT 64
-#define MILLI  0								/* Millisekunden für Zeitablauf */
+#define MILLI  100							/* Millisekunden für Zeitablauf */
 #define MAX_DTASKS_PER_TIMER 32				/* Delayed-Tasks pro Timer-Aufruf */
 #define PUF_RSC_NAME "PUF_MOD.RSC"		/* Name der Resource-Datei */
 #define MAXSETUPS 20l						/* Anzahl der PUF-Setups */
@@ -2023,10 +2023,13 @@ GLOBAL VOID wi_draw_mod (WINDOWP window)
 			koor = status->timeline_render_locked ?
 			       &status->timeline_render_values.koor[row] :
 			       &status->koors_p[value_index].koor[row];
-			sprintf (text, "%d", row);
-			vst_color (vdi_handle, row ? signal_color (row - 1) : BLACK);
-			v_gtext (vdi_handle, window->scroll.x + 2, y + 2, text);
-			vst_color (vdi_handle, BLACK);
+			if (!status->timeline_cube_update)
+			{
+				sprintf (text, "%d", row);
+				vst_color (vdi_handle, row ? signal_color (row - 1) : BLACK);
+				v_gtext (vdi_handle, window->scroll.x + 2, y + 2, text);
+				vst_color (vdi_handle, BLACK);
+			}
 			timeline_cube (status->timeline_cube, status->timeline_cube_work,
 			               window->scroll.x + 2 * gl_wchar,
 			               y + (track_height - cube_size) / 2, koor,
@@ -2049,8 +2052,9 @@ GLOBAL VOID wi_draw_mod (WINDOWP window)
 				object->draw (object);
 				object->finished (object);
 			}
-			timeline_line (window->scroll.x, y + track_height - 1,
-			               right - 1, y + track_height - 1);
+			if (!status->timeline_cube_update)
+				timeline_line (window->scroll.x, y + track_height - 1,
+				               right - 1, y + track_height - 1);
 		}
 	}
 
@@ -2124,6 +2128,14 @@ PRIVATE VOID timeline_redraw_view (WINDOWP window)
 	area.x += PUF_FIXED_WIDTH;
 	area.w -= PUF_FIXED_WIDTH;
 	if (area.w > 0) redraw_window (window, &area);
+}
+
+GLOBAL volatile LONG puf_display_updates;
+
+GLOBAL VOID timeline_display_updated (VOID) __attribute__((noinline));
+GLOBAL VOID timeline_display_updated (VOID)
+{
+	puf_display_updates++;
 }
 
 PRIVATE VOID timeline_draw_text (WINDOWP window, STAT_P status, WORD row, WORD lane,
@@ -2307,6 +2319,8 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 	LONG left = window->doc.x;
 	RECT area;
 	BOOLEAN mouse = FALSE;
+	RECT cubes = {0, 0, 0, 0};
+	BOOLEAN cube_changed = FALSE, rendered = FALSE;
 
 	status->timeline_render_pos = current;
 	status->timeline_render_value_pos = timeline_value_index (status);
@@ -2318,6 +2332,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 	{
 		set_sliders (window, HORIZONTAL, SLPOS);
 		redraw_window (window, &window->scroll);
+		rendered = TRUE;
 	}
 	else
 	{
@@ -2343,9 +2358,8 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 				area.w = area.h = timeline_cube_size (status);
 				if (rc_intersect (&body, &area))
 				{
-					status->timeline_cube_update = TRUE;
-					redraw_window (window, &area);
-					status->timeline_cube_update = FALSE;
+					if (!cube_changed) { cubes = area; cube_changed = TRUE; }
+					else rc_union (&area, &cubes);
 				}
 			}
 			for (lane = 0; lane < 4; lane++)
@@ -2362,14 +2376,23 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 				if (rc_intersect (&body, &area))
 				{
 					timeline_draw_text (window, status, row, lane, new);
+					rendered = TRUE;
 				}
 			}
+		}
+		if (cube_changed)
+		{
+			status->timeline_cube_update = TRUE;
+			redraw_window (window, &cubes);
+			status->timeline_cube_update = FALSE;
+			rendered = TRUE;
 		}
 		if (window->doc.x != left)
 		{
 			set_sliders (window, HORIZONTAL, SLPOS);
 			status->timeline_cursor_valid = FALSE;
 			timeline_redraw_view (window);
+			rendered = TRUE;
 		}
 		else
 		/* Redraw the full traversed range in case several samples were recorded. */
@@ -2390,6 +2413,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 				area.x = (WORD)start;
 				area.w = (WORD)(end - start);
 				redraw_window (window, &area);
+				rendered = TRUE;
 			}
 			else if (current != status->timeline_last_pos)
 			{
@@ -2399,6 +2423,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 				timeline_cursor (window, status, current, NULL);
 				status->timeline_cursor_drawn = current;
 				status->timeline_cursor_valid = TRUE;
+				rendered = TRUE;
 			}
 		}
 		if (mouse) show_mouse ();
@@ -2407,6 +2432,7 @@ PRIVATE VOID timeline_update (WINDOWP window, STAT_P status)
 	status->timeline_last_values = status->timeline_render_values;
 	status->timeline_last_valid = TRUE;
 	status->timeline_render_locked = FALSE;
+	if (rendered) timeline_display_updated ();
 }
 
 /*****************************************************************************/
@@ -2462,7 +2488,7 @@ PRIVATE VOID wi_timer_mod (WINDOWP window)
 			return;
 		} /* if */
 	} /* if */
-	window->milli = 0; /* Timer b.a.w. abschalten */
+	window->milli = window->opened > 0 ? MILLI : 0;
 
 	if (window->opened >0)
 		timeline_update (window, status);

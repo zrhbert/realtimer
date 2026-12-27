@@ -79,6 +79,7 @@ EXTERN WORD _app;                         /* Applikation oder Accessory */
 
 LOCAL WORD     last_mousenumber = 0;
 LOCAL MFORM    *last_mouseform  = NULL;
+LOCAL TEDINFO  *editing_numeric;
 
 #if GEM & (GEM2 | GEM3 | XGEM)
 LOCAL RGB_LIST gem_colors [MAX_COLORS] =
@@ -524,14 +525,91 @@ GLOBAL WORD get_rbutton (OBJECT *tree, WORD obj)
 
 /*****************************************************************************/
 
-GLOBAL VOID set_ptext (OBJECT *tree, WORD obj, BYTE *s)
+LOCAL BOOLEAN numeric_field (TEDINFO *ted)
+{
+	CONST CHAR *p;
+	BOOLEAN digit = FALSE;
+	if (!ted || !ted->te_ptext || !ted->te_ptmplt || !ted->te_pvalid || ted->te_txtlen <= 1)
+		return FALSE;
+	for (p = ted->te_ptmplt; *p; p++) if (*p != '_') return FALSE;
+	if (p == ted->te_ptmplt) return FALSE;
+	for (p = ted->te_pvalid; *p; p++)
+	{
+		if (*p == '9') digit = TRUE;
+		else if (*p != 'X') return FALSE;
+	}
+	return digit || p != ted->te_pvalid;
+}
 
+LOCAL BOOLEAN numeric_text (CONST CHAR *text)
+{
+	BOOLEAN digit = FALSE;
+	while (*text == ' ') text++;
+	if (*text == '-' || *text == '+') text++;
+	for (; *text; text++)
+	{
+		if (*text >= '0' && *text <= '9') digit = TRUE;
+		else if (*text != ' ') return FALSE;
+	}
+	return digit;
+}
+
+LOCAL VOID numeric_display (TEDINFO *ted)
+{
+	CHAR value[128], *text = ted->te_ptext;
+	WORD length, width = strlen (ted->te_ptmplt), i;
+	if (width >= sizeof (value)) return;
+	if (!numeric_text (text))
+	{
+		if (*text && strspn (text, "_") != strlen (text)) return;
+		text = "";
+	}
+	while (*text == ' ') text++;
+	length = strlen (text);
+	while (length && text[length - 1] == ' ') length--;
+	if (width >= ted->te_txtlen) width = ted->te_txtlen - 1;
+	if (length > width) return;
+	for (i = 0; i < width - length; i++) value[i] = ' ';
+	memcpy (value + i, text, length);
+	value[i + length] = 0;
+	strcpy (ted->te_ptext, value);
+}
+
+GLOBAL VOID numeric_field_edit (OBJECT *tree, WORD obj, BOOLEAN editing)
+{
+	TEDINFO *ted;
+	CHAR *text, *first;
+	WORD i;
+	if (!tree || obj <= 0) return;
+	if (OB_TYPE (tree, obj) != G_FTEXT && OB_TYPE (tree, obj) != G_FBOXTEXT) return;
+	ted = tree[obj].ob_spec.tedinfo;
+	if (!numeric_field (ted)) return;
+	text = ted->te_ptext;
+	if (editing)
+	{
+		if (*text && !numeric_text (text) && strspn (text, "_") != strlen (text)) return;
+		editing_numeric = ted;
+		first = text;
+		while (*first == ' ') first++;
+		if (strspn (first, "_") == strlen (first)) first += strlen (first);
+		for (i = 0; first[i]; i++) text[i] = first[i];
+		text[i] = 0;
+	}
+	else
+	{
+		numeric_display (ted);
+		if (editing_numeric == ted) editing_numeric = NULL;
+	}
+}
+
+GLOBAL VOID set_ptext (OBJECT *tree, WORD obj, BYTE *s)
 {
   TEDINFO *ptedinfo;
 
   ptedinfo = tree [obj].ob_spec.tedinfo;
   strncpy (ptedinfo->te_ptext, s, ptedinfo->te_txtlen - 1);
   ptedinfo->te_ptext [ptedinfo->te_txtlen - 1] = EOS;
+  if (ptedinfo != editing_numeric && numeric_field (ptedinfo)) numeric_display (ptedinfo);
 } /* set_ptext */
 
 /*****************************************************************************/
@@ -990,6 +1068,7 @@ GLOBAL WORD formdo (OBJECT *tree, WORD start)
     {
       edit_obj = next_obj;
       next_obj = 0;
+      numeric_field_edit (tree, edit_obj, TRUE);
       objc_edit (tree, edit_obj, 0, &idx, EDINIT);
     } /* if */
 
@@ -1068,7 +1147,11 @@ GLOBAL WORD formdo (OBJECT *tree, WORD start)
     } /* if */
 
     if ((! cont) || ((next_obj != 0) && (next_obj != edit_obj)))
-      if (edit_obj != 0) objc_edit (tree, edit_obj, 0, &idx, EDEND);
+      if (edit_obj != 0)
+      {
+        numeric_field_edit (tree, edit_obj, FALSE);
+        objc_edit (tree, edit_obj, 0, &idx, EDEND);
+      }
   } /* while */
 
   wind_update (END_MCTRL);

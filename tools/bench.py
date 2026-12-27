@@ -24,7 +24,7 @@ Hatari quirks this works around:
     aggregates per function offline (program symbols via nm, EmuTOS ROM
     symbols via the etos1024k.sym file next to the TOS image).
 
-Usage: tools/bench.py [TAG] [--open a3d cmo] [--nvdi]
+Usage: tools/bench.py [TAG] [--open a3d cmo puf ed4] [--nvdi]
        (TAG names the result files; --open adds modules before measurement;
        --nvdi retains the saved SCSI boot disk and mounts an isolated G: copy)
 
@@ -153,7 +153,7 @@ def clone_saved_scsi(directory):
     return destination
 
 
-def report(log_path, prog_syms, text_base, text_size, rom_syms):
+def report(log_path, prog_syms, text_base, text_size, rom_syms, window_seconds):
     """Aggregate the log's "profile cycles" per-address table per function."""
     table = sorted([(a, n, "program") for a, n in prog_syms] +
                    [(a, n, "rom") for a, n in rom_syms])
@@ -170,6 +170,9 @@ def report(log_path, prog_syms, text_base, text_size, rom_syms):
     in_table = False
     secs = None
     funcs = {}
+    entries = {addr: name for addr, name in prog_syms
+               if name in ("timeline_update", "timeline_display_updated", "draw_dispobjs")}
+    updates = {}
     for line in open(log_path, encoding="utf-8", errors="replace"):
         m = re.match(r"^= ([0-9.]+)s$", line.strip())
         if m:
@@ -185,6 +188,8 @@ def report(log_path, prog_syms, text_base, text_size, rom_syms):
                 in_table = False
             continue
         addr, cycles, instr = int(m.group(1), 16), int(m.group(2)), int(m.group(3))
+        if addr in entries:
+            updates[entries[addr]] = updates.get(entries[addr], 0) + instr
         name, where = lookup(addr)
         r = funcs.setdefault((name, where), [0, 0])
         r[0] += cycles
@@ -194,6 +199,13 @@ def report(log_path, prog_syms, text_base, text_size, rom_syms):
         print("report: no 'profile cycles' table found in", log_path)
         return
     print("\nmeasured: %.2fs CPU time attributed over the window" % (secs or 0))
+    for name, label in (("timeline_update", "PUF timeline callbacks"),
+                        ("timeline_display_updated", "PUF rendered"),
+                        ("draw_dispobjs", "Display-object")):
+        if any(symbol == name for _, symbol in prog_syms):
+            count = updates.get(name, 0)
+            print("%s updates/s: %.2f (%d in %.2fs)" %
+                  (label, count / window_seconds, count, window_seconds))
     print("%-8s %6s %12s %12s  %s" %
           ("where", "cyc-%", "cycles", "instructions", "function"))
     ranked = sorted(funcs.items(), key=lambda kv: -kv[1][0])
@@ -216,7 +228,7 @@ def report(log_path, prog_syms, text_base, text_size, rom_syms):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("tag", nargs="?", default="baseline")
-    parser.add_argument("--open", nargs="+", choices=("a3d", "cmo"), default=[],
+    parser.add_argument("--open", nargs="+", choices=("a3d", "cmo", "puf", "ed4"), default=[],
                         help="open these module windows before measurement")
     parser.add_argument("--nvdi", action="store_true",
                         help="keep the saved SCSI boot disk (NVDI) and mount an isolated G: copy")
@@ -301,7 +313,7 @@ def main():
               % (text_base, text_size))
 
         s.run_command("option --fast-forward no")
-        time.sleep(2)
+        time.sleep(5)
         for module in options.open:
             if module_open_at_start(workspace, module):
                 print("bench: %s already open at startup" % module.upper())
@@ -317,6 +329,10 @@ def main():
             print("bench: opening %s" % module.upper())
             if module == "a3d":
                 s.run_command("key f5")
+            elif module == "puf":
+                s.run_command("key alt+p")
+            elif module == "ed4":
+                s.run_command("key ctrl+j")
             else:
                 s.run_command("keydown alt")
                 time.sleep(0.5)
@@ -328,9 +344,15 @@ def main():
         if options.open:
             s.run_command("screenshot bench-%s-open" % tag)
         print("bench: starting record + play")
+        s.run_command("key alt+t")
+        time.sleep(1)
         s.run_command("key ctrl+r")
         time.sleep(1)
         s.run_command("key ctrl+space")
+        s.run_command("screenshot bench-%s-transport" % tag)
+        if "puf" in options.open:
+            time.sleep(1)
+            s.run_command("key alt+p")
         time.sleep(SETTLE_SECS)
 
         # Read the current VBL count to position the end-of-window breakpoint.
@@ -396,7 +418,7 @@ def main():
     print("\n=== bench '%s' done ===" % tag)
     print("log:     build/bench-%s.log" % tag)
     print("profile: build/profile-%s.txt" % tag)
-    report(log_copy, prog_syms, text_base, text_size, rom_syms)
+    report(log_copy, prog_syms, text_base, text_size, rom_syms, VBL_WINDOW / float(vbl_hz))
 
 
 if __name__ == "__main__":

@@ -12,7 +12,8 @@ the Atari speaker click. BPM is editable from 20 to 300; double-click opens
 the numeric editor. The default is 120. TRA and synchronized PUF playback
 share tempo. The left and right locators define the cycle boundaries.
 The PUF and ED4 buttons independently enable their modules for synchronized
-recording and playback.
+recording and playback. The PUF, ED4 and BIG switches are restored on the
+next launch; all start enabled on a first launch.
 
 Related: [PUF](#puf), [VAR](#var), [SYN](#syn).
 
@@ -25,6 +26,7 @@ visible rows, zoom and recording options. The PUF and BIG synchronization
 controls are in TRA. PUF records the MAN chain, not ED4's cue output; see
 [PUFED4](#pufed4). The 3D position markers and signal numbers use the same
 colours as A3D; signal 0 is the reference point.
+The default event width is one pixel; saved setups keep their own width.
 Track height can be reduced to 10 pixels on systems with the small font;
 the cube and plot scale with it. The window has a maximize button.
 
@@ -87,6 +89,8 @@ Open Optionen > WIN Window-Setups (Alt+D) to save and restore named window
 layouts. Enter a name of up to 60 characters and choose Save; saving the same
 name replaces that layout. Select a name and choose Apply to restore its
 window positions and open/closed states. Delete removes the selected layout.
+Double-click a layout, select it and press Return, or choose Apply & Close
+to apply it and close WIN. Apply alone leaves WIN open.
 Up to eight layouts are stored in `SETUPS\WINDOWS.WIN`. Positions are kept
 within the current desktop; windows not present in a layout are left alone.
 The WIN manager remains open after Apply; window redraws finish before it
@@ -151,7 +155,8 @@ A3D draws PUF positions and offers several room shapes and modes, including
 an X/Z top view. The setup controls visibility and crosshairs for local
 signals 0-8. Signal 0 is the guide point; signals 1-8 share the identity
 of KOO rows 1-8 and the corresponding CMI inputs. It reads local PUF
-positions, not CMO MIDI events.
+positions, not CMO MIDI events. In the top view, negative Z is at the top
+and positive Z is at the bottom; the Y gauge keeps its existing direction.
 
 Open Info > Setups (Alt+S) for its setup dialog.
 

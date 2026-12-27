@@ -2343,7 +2343,7 @@ LOCAL VOID top_overlay (DISPOBJP dispobj, CONST TOP_LAYOUT *layout, POS_3DP posi
 		x[signal] = top_coordinate (position[signal].x, plot->x, plot->w,
 		                            FALSE, status->inside);
 		z[signal] = top_coordinate (position[signal].z, plot->y, plot->h,
-		                            TRUE, status->inside);
+		                            FALSE, status->inside);
 		y[signal] = top_coordinate (position[signal].y, plot->y, plot->h,
 		                            TRUE, status->inside);
 	}

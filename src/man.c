@@ -179,6 +179,7 @@ PRIVATE VOID    set_dbox	(RTMCLASSP module)
 {
 	ED_P			edited = module->edited;
 	SET_P			ed = module->edited->setup;
+	SET_P			actual = module->actual->setup;
 	STRING		s;
 	WORD			offsets[5] = {MANINPUT1-MANINPUT0, MANCALC1-MANCALC0,
 										MANCONTROL1-MANCONTROL0, MANOUTPUT1-MANOUTPUT0, 1} ;
@@ -196,8 +197,9 @@ PRIVATE VOID    set_dbox	(RTMCLASSP module)
 			slot = x[type];
 			offset = offsets[type];
 			mod_info = &ed->mod_info[type][slot];
-			/* Evtl. neues Modul eintragen */
-			if (mod_info->module == 0) mod_info->module = rtmmodule;
+			/* Runtime pointers must match in both copies, not look like an edit. */
+			mod_info->module = rtmmodule;
+			if (actual) actual->mod_info[type][slot].module = rtmmodule;
 			switch (type)
 			{
 				case MODULE_INPUT:
@@ -210,7 +212,7 @@ PRIVATE VOID    set_dbox	(RTMCLASSP module)
 					break;
 				case MODULE_CONTROL:
 					set_ptext (man_setup, MANCONTROLTEXT0 + slot*offset, mod_info->module->object_name);
-					set_checkbox (man_setup, MANCONTROL0 + slot*offset, TRUE);
+					set_checkbox (man_setup, MANCONTROL0 + slot*offset, mod_info->on);
 					break;
 				case MODULE_OUTPUT:
 					set_ptext (man_setup, MANOUTPUTTEXT0 + slot*offset, mod_info->module->object_name);
@@ -453,13 +455,15 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 		case NIL:
 			break;
 		default :	
-			if(edited->modified == FALSE)
+			module->get_dbox (module);
+			edited->modified = memcmp (module->actual->setup, edited->setup, module->setup_length) != 0;
+			if (edited->modified)
 			{
-				edited->modified = TRUE;
 				sprintf(s, "%ld*", edited->number);
-				set_ptext (man_setup, MANSETNR, s);
-				draw_object(window, MANSETNR);
 			} /* if */
+			else sprintf (s, "%ld", edited->number);
+			set_ptext (man_setup, MANSETNR, s);
+			draw_object(window, MANSETNR);
 			/* undo_state (window->object, window->exit_obj, SELECTED); */
 	}	/* switch */
 } /* wi_click_mod */

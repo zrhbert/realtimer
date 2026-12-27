@@ -10,7 +10,7 @@
 #include "win.h"
 
 enum { WTITLE = 1, WLABEL, WFIELD, WFIRST, WSAVE = WFIRST + WIN_LAYOUTS,
-       WAPPLY, WDELETE, WHELP, WCLOSE };
+       WAPPLY, WAPPLYCLOSE, WDELETE, WHELP, WCLOSE };
 
 static WIN_LAYOUT layouts[WIN_LAYOUTS];
 static CHAR field[WIN_NAME_LEN + 1], rows[WIN_LAYOUTS][WIN_NAME_LEN + 1];
@@ -24,19 +24,20 @@ static OBJECT tree[] =
 	{ 2, -1, -1, G_STRING, NONE, NORMAL, (LONG)"WIN - Window setups", 12, 8, 480, 16 },
 	{ 3, -1, -1, G_STRING, NONE, NORMAL, (LONG)"Name:", 12, 32, 48, 16 },
 	{ 4, -1, -1, G_FTEXT, EDITABLE, NORMAL, (LONG)&field_info, 60, 32, 480, 20 },
-	{ 5, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[0], 12, 58, 496, 18 },
-	{ 6, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[1], 12, 78, 496, 18 },
-	{ 7, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[2], 12, 98, 496, 18 },
-	{ 8, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[3], 12, 118, 496, 18 },
-	{ 9, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[4], 12, 138, 496, 18 },
-	{ 10, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[5], 12, 158, 496, 18 },
-	{ 11, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[6], 12, 178, 496, 18 },
-	{ 12, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)rows[7], 12, 198, 496, 18 },
-	{ 13, -1, -1, G_BUTTON, SELECTABLE | DEFAULT | EXIT, NORMAL, (LONG)"Save", 12, 224, 88, 18 },
-	{ 14, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)"Apply", 112, 224, 88, 18 },
-	{ 15, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)"Delete", 212, 224, 88, 18 },
-	{ 16, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)"Help", 312, 224, 88, 18 },
-	{ 0, -1, -1, G_BUTTON, SELECTABLE | EXIT | LASTOB, NORMAL, (LONG)"Close", 412, 224, 96, 18 }
+	{ 5, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[0], 12, 58, 496, 18 },
+	{ 6, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[1], 12, 78, 496, 18 },
+	{ 7, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[2], 12, 98, 496, 18 },
+	{ 8, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[3], 12, 118, 496, 18 },
+	{ 9, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[4], 12, 138, 496, 18 },
+	{ 10, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[5], 12, 158, 496, 18 },
+	{ 11, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[6], 12, 178, 496, 18 },
+	{ 12, -1, -1, G_BUTTON, SELECTABLE | EXIT | TOUCHEXIT, NORMAL, (LONG)rows[7], 12, 198, 496, 18 },
+	{ 13, -1, -1, G_BUTTON, SELECTABLE | DEFAULT | EXIT, NORMAL, (LONG)"Save", 12, 224, 70, 18 },
+	{ 14, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)"Apply", 88, 224, 70, 18 },
+	{ 15, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)"Apply & Close", 164, 224, 110, 18 },
+	{ 16, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)"Delete", 280, 224, 70, 18 },
+	{ 17, -1, -1, G_BUTTON, SELECTABLE | EXIT, NORMAL, (LONG)"Help", 356, 224, 70, 18 },
+	{ 0, -1, -1, G_BUTTON, SELECTABLE | EXIT | LASTOB, NORMAL, (LONG)"Close", 432, 224, 70, 18 }
 };
 
 static CHAR upper (CHAR c)
@@ -270,11 +271,18 @@ static VOID refresh (WORD count, WORD selected)
 		else tree[WFIRST + i].ob_state &= ~DISABLED;
 	}
 	if (selected < 0 || selected >= count)
-		tree[WAPPLY].ob_state = tree[WDELETE].ob_state = DISABLED;
+	{
+		tree[WAPPLY].ob_state = tree[WAPPLYCLOSE].ob_state = tree[WDELETE].ob_state = DISABLED;
+		tree[WAPPLYCLOSE].ob_flags &= ~DEFAULT;
+		tree[WSAVE].ob_flags |= DEFAULT;
+	}
 	else
 	{
 		tree[WAPPLY].ob_state &= ~DISABLED;
+		tree[WAPPLYCLOSE].ob_state &= ~DISABLED;
 		tree[WDELETE].ob_state &= ~DISABLED;
+		tree[WSAVE].ob_flags &= ~DEFAULT;
+		tree[WAPPLYCLOSE].ob_flags |= DEFAULT;
 	}
 }
 
@@ -290,8 +298,8 @@ static VOID flush_redraws (VOID)
 GLOBAL VOID win_open (VOID)
 {
 	STR128 filename;
-	WORD x, y, w, h, button, selected = -1, count = 0;
-	BOOLEAN loaded, done = FALSE;
+	WORD x, y, w, h, button, raw, selected = -1, count = 0;
+	BOOLEAN loaded, done = FALSE, dialog_visible = TRUE;
 	WIN_LAYOUT layout;
 	if (!win_filename (filename))
 	{
@@ -313,14 +321,24 @@ GLOBAL VOID win_open (VOID)
 	objc_draw (tree, ROOT, MAX_DEPTH, x, y, w, h);
 	while (!done)
 	{
-		button = form_do (tree, WFIELD) & 0x7fff;
+		raw = form_do (tree, WFIELD);
+		button = raw & 0x7fff;
 		tree[button].ob_state &= ~SELECTED;
 		if (button >= WFIRST && button < WSAVE)
 		{
 			selected = button - WFIRST;
 			strcpy (field, layouts[selected].name);
 			refresh (count, selected);
-			objc_draw (tree, ROOT, MAX_DEPTH, x, y, w, h);
+			if (raw & 0x8000)
+			{
+				form_dial (FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
+				if (!win_apply (&layouts[selected]))
+					open_alert ("[3][Some windows could not be opened|or positioned.][OK]");
+				flush_redraws ();
+				dialog_visible = FALSE;
+				done = TRUE;
+			}
+			else objc_draw (tree, ROOT, MAX_DEPTH, x, y, w, h);
 		}
 		else if (button == WSAVE)
 		{
@@ -351,14 +369,18 @@ GLOBAL VOID win_open (VOID)
 				}
 			}
 		}
-		else if (button == WAPPLY && selected >= 0)
+		else if ((button == WAPPLY || button == WAPPLYCLOSE) && selected >= 0)
 		{
 			form_dial (FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
 			if (!win_apply (&layouts[selected]))
 				open_alert ("[3][Some windows could not be opened|or positioned.][OK]");
 			flush_redraws ();
-			form_dial (FMD_START, 0, 0, 0, 0, x, y, w, h);
-			objc_draw (tree, ROOT, MAX_DEPTH, x, y, w, h);
+			if (button == WAPPLYCLOSE) { dialog_visible = FALSE; done = TRUE; }
+			else
+			{
+				form_dial (FMD_START, 0, 0, 0, 0, x, y, w, h);
+				objc_draw (tree, ROOT, MAX_DEPTH, x, y, w, h);
+			}
 		}
 		else if (button == WDELETE && selected >= 0)
 		{
@@ -383,5 +405,5 @@ GLOBAL VOID win_open (VOID)
 		}
 		else if (button == WCLOSE) done = TRUE;
 	}
-	form_dial (FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
+	if (dialog_visible) form_dial (FMD_FINISH, 0, 0, 0, 0, x, y, w, h);
 }

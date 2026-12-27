@@ -80,6 +80,18 @@ int test_tra (FILE *out)
 	OBJECT objects[TRATEMPO + 1] = {0};
 	TEDINFO tempo_text = {0};
 	char tempo_value[16] = {0};
+	STR128 old_info;
+	BOOLEAN puf, ed4, big;
+
+	strcpy (old_info, info_path);
+	info_path[0] = 0;
+	remove ("TRA.STATE");
+	if (!transport_load_state (&puf, &ed4, &big) || !puf || !ed4 || !big ||
+	    !transport_save_state (FALSE, TRUE, FALSE) ||
+	    !transport_load_state (&puf, &ed4, &big) || puf || !ed4 || big)
+	{ fputs ("FAIL TRA module toggles did not persist independently\n", out); failures++; }
+	remove ("TRA.STATE");
+	strcpy (info_path, old_info);
 
 	if ((rs_object[ROOT].ob_width & 0xff) == 0x50 ||
 	    rs_object[ROOT].ob_tail != TRATEMPOBOX ||

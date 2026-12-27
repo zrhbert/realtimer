@@ -812,12 +812,15 @@ LOCAL BOOLEAN help_zahl (WINDOWP window, WORD icon)
 GLOBAL VOID dzahl (LONG *number, INT posx, INT posy, STRING title)
 {
 	WINDOWP window;
-	WORD    ret;
+	WORD    ret, x, y, w, h;
 	
 	window = search_window (CLASS_DIALOG, SRCH_ANY, 100+ZAHL);
 	
 	if (posx==-1 && posy==-1)
-		form_center (zahl, &ret, &ret, &ret, &ret);
+	{
+		form_center (zahl, &x, &y, &ret, &ret);
+		posx = x; posy = y;
+	}
 	if (window == NULL)
 	{
 		window = crt_dialog (zahl, NULL, 100+ZAHL, title, WI_MODAL);
@@ -845,6 +848,16 @@ GLOBAL VOID dzahl (LONG *number, INT posx, INT posy, STRING title)
 			window->work.h    = window->scroll.h;
 			set_zahl (*number);
 		} /* if */
+		if (window->opened == 0)
+		{
+			wind_calc (WC_BORDER, window->kind, window->work.x, window->work.y,
+			           window->work.w, window->work.h, &x, &y, &w, &h);
+			x = max (desk.x, min (x, desk.x + desk.w - w));
+			y = max (desk.y, min (y, desk.y + desk.h - h));
+			wind_calc (WC_WORK, window->kind, x, y, w, h, &window->work.x, &window->work.y,
+			           &window->work.w, &window->work.h);
+			window->scroll = window->work;
+		}
 		
 		if (! open_dialog (100+ZAHL)) hndl_alert (ERR_NOOPEN);
 		

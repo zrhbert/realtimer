@@ -366,6 +366,22 @@ int test_setup_actions (FILE *out)
 	WINDOW dialog = {0};
 	RTMCLASS owner = {0};
 	WORD failures = 0;
+	{
+		OBJECT anchor[5] = {0};
+		WINDOW anchored = {0};
+		WORD x, y;
+		anchor[0].ob_head = 1; anchor[0].ob_tail = 2; anchor[0].ob_x = 100; anchor[0].ob_y = 100;
+		anchor[1].ob_next = 2; anchor[1].ob_type = G_BUTTON;
+		anchor[2].ob_next = 0; anchor[2].ob_head = 3; anchor[2].ob_tail = 4;
+		anchor[2].ob_type = G_BOX; anchor[2].ob_x = 20; anchor[2].ob_y = 10;
+		anchor[3].ob_next = 4; anchor[3].ob_type = G_STRING;
+		anchor[4].ob_next = 2; anchor[4].ob_type = G_FTEXT; anchor[4].ob_flags = EDITABLE | LASTOB;
+		anchor[4].ob_x = 5; anchor[4].ob_y = 3;
+		anchored.object = anchor; anchored.exit_obj = 1;
+		setup_number_position (&anchored, &x, &y);
+		if (x != 125 || y != 113)
+		{ fputs ("FAIL Store/Recall popup did not use the nested setup-number field\n", out); failures++; }
+	}
 	action_edited = &editing_setup;
 	editing_setup.dummy = (VOID *)1L;
 	active_setup.dummy = (VOID *)1L;

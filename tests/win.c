@@ -191,6 +191,20 @@ int test_win (FILE *out)
 		    ui_events[0] != 2 || ui_events[1] != 2 || ui_events[2] != FMD_START ||
 		    ui_events[4] != 2 || ui_events[5] != 2 || ui_events[6] != FMD_START)
 		{ fputs ("FAIL WIN did not finish window redraws before displaying its dialog\n", out); failures++; }
+		strcpy (app_path, "");
+		strcpy (setup_path, "OTHER\\");
+		window.opened = 0; window.handle = NO_HANDLE;
+		opened = 0; redraw_count = ui_event_count = ui_step = ui_dial_count = 0;
+		ui_buttons[0] = WFIRST | 0x8000;
+		capture_ui = TRUE;
+		win_open ();
+		capture_ui = FALSE;
+		strcpy (app_path, old_app_path);
+		strcpy (setup_path, old_setup_path);
+		if (ui_step != 1 || opened != 1 || ui_dial_count != 2 ||
+		    ui_dials[0] != FMD_START || ui_dials[1] != FMD_FINISH ||
+		    !(tree[WAPPLYCLOSE].ob_flags & DEFAULT))
+		{ fputs ("FAIL WIN double-click did not apply and close with the default action\n", out); failures++; }
 	}
 	remove (filename);
 	if (created_directory) Ddelete ("SETUPS");

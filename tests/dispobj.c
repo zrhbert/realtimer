@@ -289,11 +289,11 @@ static int test_top_view (FILE *out)
 	}
 	xpositive = top_coordinate (70, layout.plot.x, layout.plot.w, FALSE, FALSE);
 	xnegative = top_coordinate (-70, layout.plot.x, layout.plot.w, FALSE, FALSE);
-	zpositive = top_coordinate (60, layout.plot.y, layout.plot.h, TRUE, FALSE);
-	znegative = top_coordinate (-60, layout.plot.y, layout.plot.h, TRUE, FALSE);
+	zpositive = top_coordinate (60, layout.plot.y, layout.plot.h, FALSE, FALSE);
+	znegative = top_coordinate (-60, layout.plot.y, layout.plot.h, FALSE, FALSE);
 	ypositive = top_coordinate (40, layout.plot.y, layout.plot.h, TRUE, FALSE);
 	ynegative = top_coordinate (-40, layout.plot.y, layout.plot.h, TRUE, FALSE);
-	if (xpositive <= xnegative || zpositive >= znegative || ypositive >= ynegative ||
+	if (xpositive <= xnegative || zpositive <= znegative || ypositive >= ynegative ||
 	    space_pixel (xpositive, layout.plot.y + 1) == space_pixel (xnegative, layout.plot.y + 1) ||
 	    space_pixel (layout.plot.x + 1, zpositive) == space_pixel (layout.plot.x + 1, znegative) ||
 	    space_pixel (layout.gauge_x - 2, ypositive) == space_pixel (layout.gauge_x - 2, ynegative))
@@ -417,7 +417,7 @@ static int test_top_view (FILE *out)
 
 	state->position[2] = state->position[1];
 	marker_x = top_coordinate (state->position[1].x, layout.plot.x, layout.plot.w, FALSE, FALSE);
-	marker_z = top_coordinate (state->position[1].z, layout.plot.y, layout.plot.h, TRUE, FALSE);
+	marker_z = top_coordinate (state->position[1].z, layout.plot.y, layout.plot.h, FALSE, FALSE);
 	absent = space_pixel (marker_x + 1, marker_z - 1);
 	object->set_uni (object, DOUniSpaceDisplay, 2);
 	DrawSpace (object);
