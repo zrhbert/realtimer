@@ -27,17 +27,21 @@ Regenerate both with `python3 tools/build_help.py`; check them with `make help-d
 
 ## Flicker-free displays
 
-A3D, CMO and PUF use an EdDI bitmap when available in up to 4 planes and a
-test fill reaches it, otherwise a probed logical-screen buffer on native TT
-video, and fall back to direct drawing. With EdDI in 8-bit and higher colour
-modes, direct drawing is the automatic default to avoid ATW800/2 startup
-artifacts.
+A3D, CMO and PUF use an EdDI bitmap when available and a test fill reaches it,
+including in 8-bit and higher colour modes. If ordinary fills fail, a second
+probe checks whether raster copies can paint the bitmap; xVDI can then keep
+using off-screen drawing. If both probes fail, they use direct drawing.
+Without EdDI, they try a probed logical-screen buffer on native TT video and
+otherwise fall back to direct drawing.
 To force a method, put `A`, `B` or `C` in `FRAME.CFG` beside the program
 (or set `RTM_FRAME` if the host supplies an environment). The file is
-ignored by Git. `A` explicitly requests EdDI even in high-colour modes,
-but still requires a successful bitmap probe; `B` requires native TT video
-and a successful redirection probe.
+ignored by Git. `A` explicitly requests EdDI; `B` requires native TT video
+and a successful redirection probe; `C` explicitly uses direct drawing.
 Unavailable methods and EdDI bitmaps with invalid geometry fall back to `C`.
+Each run writes `FRAME.LOG` beside the application (or in the current directory
+if no application path is known). It records the requested/default method and
+its source, probe results, and the active method, plus any window-specific
+fallbacks. The next run replaces the log.
 
 ## Modules
 

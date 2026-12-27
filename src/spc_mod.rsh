@@ -126,7 +126,7 @@ static OBJECT rs_object[] =
   AKTWORKBOX,       -1,       -1, G_TEXT    ,   /* Object 4 AKTPROZENT */
   NONE, NORMAL, (LONG)&rs_tedinfo[2],
   0x0006, 0x0000, 0x0004, 0x0001,
-  AKTLAUFZEIT,       -1,       -1, G_BUTTON  ,   /* Object 5 AKTCANCEL */
+         6,       -1,       -1, G_BUTTON  ,   /* Object 5 AKTCANCEL */
   SELECTABLE|EXIT, NORMAL, (LONG)"Abbruch",
   0x001F, 0x0004, 0x000C, 0x0001,
          7,       -1,       -1, G_STRING  ,   /* Object 6  */

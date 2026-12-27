@@ -62,6 +62,12 @@ V 0.02
 #ifndef v_gtext
 #define v_gtext frame_v_gtext
 #endif
+#ifndef vsf_color
+#define vsf_color frame_vsf_color
+#endif
+#ifndef vswr_mode
+#define vswr_mode frame_vswr_mode
+#endif
 #ifndef v_bar
 #define v_bar frame_v_bar
 #endif
@@ -2501,9 +2507,10 @@ LOCAL VOID DrawSpace (DISPOBJP dispobj)
 	STRING		s;	
 	
 	if (!new && !status->kneu) return;
+	/* Monochrome A3D must redraw the scene: XOR updates can lose positions. */
 	if (!new && (colors > 2 ||
-	    (frame_bitmap_window (dispobj->parent) && dispobj->parent &&
-	     (dispobj->parent->class == CLASS_A3D || dispobj->parent->class == CLASS_CMO))))
+	    (dispobj->parent && (dispobj->parent->class == CLASS_A3D ||
+	     (dispobj->parent->class == CLASS_CMO && frame_bitmap_window (dispobj->parent))))))
 	{
 		if (!space_changed (status)) return;
 		dispobj->new = new = TRUE;

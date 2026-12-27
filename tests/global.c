@@ -8,11 +8,24 @@ static short test_popup_evnt_multi (short type, short clicks, short button_mask,
                                     short *message, unsigned long interval,
                                     short *x, short *y, short *buttons,
                                     short *keys, short *key, short *count);
+static short test_dialog_form_dial (short action, short x1, short y1, short w1, short h1,
+                                    short x2, short y2, short w2, short h2);
+static void test_dialog_objc_draw (OBJECT *tree, short object, short depth, short x, short y, short w, short h);
+static short test_dialog_objc_find (OBJECT *tree, short start, short depth, short x, short y);
+static short test_dialog_form_button (OBJECT *tree, short object, short clicks, short *next);
 
 #undef graf_mkstate
 #undef evnt_multi
+#undef form_dial
+#undef objc_draw
+#undef objc_find
+#undef form_button
 #define graf_mkstate test_popup_graf_mkstate
 #define evnt_multi test_popup_evnt_multi
+#define form_dial test_dialog_form_dial
+#define objc_draw test_dialog_objc_draw
+#define objc_find test_dialog_objc_find
+#define form_button test_dialog_form_button
 #include "../src/global.c"
 
 typedef struct
@@ -23,6 +36,33 @@ typedef struct
 static POPUP_EVENT events[4];
 static WORD initial_x, initial_y, event_count, event_index;
 static BOOL popup_active, events_exhausted, invalid_event;
+static BOOLEAN dialog_active;
+static WORD dialog_hidden;
+
+static short test_dialog_form_dial (short action, short x1, short y1, short w1, short h1,
+                                    short x2, short y2, short w2, short h2)
+{
+	if (dialog_active) return 1;
+	return mt_form_dial (action, x1, y1, w1, h1, x2, y2, w2, h2, aes_global);
+}
+
+static void test_dialog_objc_draw (OBJECT *tree, short object, short depth, short x, short y, short w, short h)
+{
+	if (dialog_active) return;
+	mt_objc_draw (tree, object, depth, x, y, w, h, aes_global);
+}
+
+static short test_dialog_objc_find (OBJECT *tree, short start, short depth, short x, short y)
+{
+	if (dialog_active) return 1;
+	return mt_objc_find (tree, start, depth, x, y, aes_global);
+}
+
+static short test_dialog_form_button (OBJECT *tree, short object, short clicks, short *next)
+{
+	if (dialog_active) { *next = 1; return 0; }
+	return mt_form_button (tree, object, clicks, next, aes_global);
+}
 
 static short test_popup_graf_mkstate (short *x, short *y, short *buttons, short *keys)
 {
@@ -44,6 +84,13 @@ static short test_popup_evnt_multi (short type, short clicks, short button_mask,
 {
 	POPUP_EVENT *event;
 
+	if (dialog_active)
+	{
+		dialog_hidden = hidden;
+		*x = *y = *buttons = *keys = *key = 0;
+		*count = 1;
+		return MU_BUTTON;
+	}
 	if (!popup_active)
 		return mt_evnt_multi (type, clicks, button_mask, button_state,
 		                      leave1, x1, y1, w1, h1, leave2, x2, y2, w2, h2,
@@ -153,6 +200,32 @@ int test_global (FILE *out)
 	{
 		fputs ("FAIL unmatched mouse show restores a visible cursor\n", out);
 		failures++;
+	}
+	{
+		OBJECT dialog[2] = {0};
+		BOOLEAN ok;
+		WORD before, i;
+		dialog[0].ob_head = 1; dialog[0].ob_tail = 1; dialog[0].ob_type = G_BOX;
+		dialog[0].ob_width = 80; dialog[0].ob_height = 30;
+		dialog[1].ob_next = 0; dialog[1].ob_type = G_BUTTON; dialog[1].ob_flags = LASTOB;
+		dialog[1].ob_spec.free_string = "OK";
+		dialog_active = TRUE;
+		for (i = 0; i < 3; i++)
+		{
+			hidden = 0;
+			before = i;
+			if (i) hide_mouse ();
+			if (i > 1) hide_mouse ();
+			if (hndl_dial (dialog, 0, FALSE, FALSE, NULL, &ok) != 1 ||
+			    dialog_hidden != 0 || hidden != before)
+			{
+				fprintf (out, "FAIL fallback dialog changed mouse nesting: before %d during %d after %d\n",
+				         before, dialog_hidden, hidden);
+				failures++;
+			}
+		}
+		dialog_active = FALSE;
+		hidden = 0;
 	}
 	desk.x = desk.y = 0;
 	desk.w = 640;

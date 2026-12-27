@@ -9,6 +9,7 @@ static clock_t test_help_clock (void);
 static WINDOWP test_help_search_window (WORD class, WORD mode, WORD icon);
 static BOOLEAN test_help_open_dialog (WORD icon);
 static VOID test_help_draw_object (WINDOWP window, WORD object);
+static VOID test_help_draw_object_area (WINDOWP window, WORD object, CONST RECT *area);
 static VOID test_help_close_window (WINDOWP window);
 
 #undef appl_find
@@ -20,10 +21,12 @@ static VOID test_help_close_window (WINDOWP window);
 #define search_window test_help_search_window
 #define open_dialog test_help_open_dialog
 #define draw_object test_help_draw_object
+#define draw_object_area test_help_draw_object_area
 #include "../src/realtspc.c"
 #undef search_window
 #undef open_dialog
 #undef draw_object
+#undef draw_object_area
 
 extern BOOLEAN open_dialog (WORD icon);
 
@@ -35,6 +38,8 @@ static WINDOW fake_progress_window;
 static WINDOWP progress_window;
 static clock_t progress_clock;
 static int draws[10], opens, root_draws;
+static RECT time_draws[10][8];
+static WORD time_draw_count[10];
 
 static clock_t test_help_clock (void) { return progress_clock; }
 
@@ -61,6 +66,20 @@ static VOID test_help_draw_object (WINDOWP window, WORD object)
 	draw_object (window, object);
 }
 
+static VOID test_help_draw_object_area (WINDOWP window, WORD object, CONST RECT *area)
+{
+	if (window == progress_window)
+	{
+		if (object < 10 && time_draw_count[object] < 8)
+		{
+			time_draws[object][time_draw_count[object]++] = *area;
+			draws[object]++;
+		}
+		return;
+	}
+	draw_object_area (window, object, area);
+}
+
 VOID test_help_close_window (WINDOWP window)
 {
 	status_closes++;
@@ -85,6 +104,7 @@ static short test_appl_write (short id, short length, void *message)
 int test_help (FILE *out)
 {
 	WORD old_apid = gl_apid;
+	WORD old_wbox = gl_wbox;
 	char *keyword;
 	WINDOW status_window = {0};
 	AKTSTATUS *status;
@@ -95,13 +115,16 @@ int test_help (FILE *out)
 	OBJECT *old_tree = aktstat;
 	int failures = 0;
 
+	gl_wbox = 8;
 	if (OB_TYPE (rs_trindex[AKTSTAT], 6) != G_STRING ||
 	    OB_TYPE (rs_trindex[AKTSTAT], 7) != G_STRING ||
 	    strcmp (rs_trindex[AKTSTAT][6].ob_spec.free_string, "0%") != 0 ||
 	    strcmp (rs_trindex[AKTSTAT][7].ob_spec.free_string, "100%") != 0 ||
 	    (rs_trindex[AKTSTAT][6].ob_flags & HIDETREE) ||
 	    (rs_trindex[AKTSTAT][7].ob_flags & HIDETREE) ||
-	    rs_trindex[AKTSTAT][AKTCANCEL].ob_next != AKTLAUFZEIT ||
+	    rs_trindex[AKTSTAT][AKTCANCEL].ob_next != 6 ||
+	    rs_trindex[AKTSTAT][6].ob_next != 7 ||
+	    rs_trindex[AKTSTAT][7].ob_next != AKTLAUFZEIT ||
 	    rs_trindex[AKTSTAT][AKTWORKBOX].ob_tail != AKTPROZENT ||
 	    rs_trindex[AKTSTAT][AKTPROZENT].ob_next != AKTWORKBOX)
 	{
@@ -133,6 +156,12 @@ int test_help (FILE *out)
 	fields[1].te_ptext = text[1]; fields[1].te_txtlen = sizeof (text[1]);
 	fields[2].te_ptext = text[2]; fields[2].te_txtlen = sizeof (text[2]);
 	fields[3].te_ptext = text[3]; fields[3].te_txtlen = sizeof (text[3]);
+	fields[2].te_ptmplt = "Laufzeit: ________";
+	fields[3].te_ptmplt = "Restzeit: ________";
+	tree[0].ob_head = 1; tree[0].ob_tail = 9;
+	tree[1].ob_next = 2; tree[2].ob_next = 5; tree[2].ob_head = 3; tree[2].ob_tail = 4;
+	tree[3].ob_next = 4; tree[4].ob_next = 2; tree[5].ob_next = 8;
+	tree[8].ob_next = 9; tree[9].ob_next = 0;
 	tree[AKTTEXT].ob_spec.tedinfo = &fields[0];
 	tree[AKTPROZENT].ob_spec.tedinfo = &fields[1];
 	tree[AKTLAUFZEIT].ob_spec.tedinfo = &fields[2];
@@ -140,6 +169,8 @@ int test_help (FILE *out)
 	tree[AKTWORKBOX].ob_width = 100;
 	tree[AKTPROZENT].ob_width = 20;
 	tree[AKTWORKSLIDER].ob_width = 1;
+	tree[AKTLAUFZEIT].ob_x = 8; tree[AKTLAUFZEIT].ob_width = 144; tree[AKTLAUFZEIT].ob_height = 8;
+	tree[AKTERWARTZEIT].ob_x = 400; tree[AKTERWARTZEIT].ob_width = 144; tree[AKTERWARTZEIT].ob_height = 8;
 	progress_window = &fake_progress_window;
 	progress_window->opened = 1;
 	progress_window->special = (LONG)&progress;
@@ -203,11 +234,20 @@ int test_help (FILE *out)
 		failures++;
 	}
 	progress_clock = 3 * CLOCKS_PER_SEC;
+	memset (time_draw_count, 0, sizeof (time_draw_count));
 	set_daktstat (25);
 	if (draws[AKTWORKBOX] || draws[AKTWORKSLIDER] || draws[AKTLAUFZEIT] != 1 ||
 	    draws[AKTERWARTZEIT] != 1)
 	{
 		fputs ("FAIL progress redraws only changed time fields\n", out);
+		failures++;
+	}
+	if (time_draw_count[AKTLAUFZEIT] != 1 || time_draws[AKTLAUFZEIT][0].w != 8 ||
+	    time_draws[AKTLAUFZEIT][0].x != 8 + 17 * 8 ||
+	    time_draw_count[AKTERWARTZEIT] != 1 || time_draws[AKTERWARTZEIT][0].w != 8 ||
+	    time_draws[AKTERWARTZEIT][0].x != 400 + 17 * 8)
+	{
+		fputs ("FAIL progress time redraws did not clip to the changed digit\n", out);
 		failures++;
 	}
 	begin_init_progress (21);
@@ -226,15 +266,18 @@ int test_help (FILE *out)
 		fputs ("FAIL changed progress text redraws only its field\n", out);
 		failures++;
 	}
+	memset (draws, 0, sizeof (draws));
+	root_draws = 0;
 	daktstatus ("Initialisierung KOO", "Start");
-	if (root_draws != 1)
+	if (root_draws || draws[AKTTEXT] != 1 || draws[AKTLAUFZEIT] || draws[AKTERWARTZEIT])
 	{
-		fputs ("FAIL a new progress phase paints the entire dialog\n", out);
+		fputs ("FAIL a new progress phase repaints the dialog or unchanged bottom fields\n", out);
 		failures++;
 	}
 	progress_window = NULL;
 	progress_active = FALSE;
 	aktstat = old_tree;
+	gl_wbox = old_wbox;
 
 	status = malloc (sizeof (*status));
 	if (!status)

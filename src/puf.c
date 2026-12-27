@@ -102,6 +102,12 @@ V 1.00, 17.04.93
 #ifndef v_pline
 #define v_pline frame_v_pline
 #endif
+#ifndef vsf_color
+#define vsf_color frame_vsf_color
+#endif
+#ifndef vswr_mode
+#define vswr_mode frame_vswr_mode
+#endif
 #ifndef v_gtext
 #define v_gtext frame_v_gtext
 #endif

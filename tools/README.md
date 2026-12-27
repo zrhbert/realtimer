@@ -5,9 +5,13 @@
 Realtimer selects EdDI bitmap drawing (`A`), native TT logical-screen
 redirection (`B`), or direct drawing (`C`). Put a single `A`, `B` or `C` in
 `FRAME.CFG` next to the guest program to force a method; unsupported methods
-fall back to `C`. Automatic EdDI bitmap selection is limited to up to four
-planes; higher depths use direct drawing to avoid ATW800/2 startup artifacts.
-An explicit `A` still enables EdDI at higher depths if the bitmap probe passes.
+fall back to `C`. Automatic EdDI bitmap selection is available at all valid
+depths if the bitmap probe passes. If direct fills fail, a raster-copy probe
+can keep EdDI active on xVDI; if both fail, direct drawing is used.
+Each process replaces `FRAME.LOG` beside the application, or in the current
+directory when the application path is unknown. It records configuration
+source and method, EdDI and native-screen probe results, the active global
+method, and per-window bitmap fallbacks; log writes are flushed immediately.
 The regression suite prints the selected method, VDI
 dimensions/plane count, machine, native mode and probe result. The native
 screen probe is disabled on ST, MiNT and MagiC and when VDI geometry differs

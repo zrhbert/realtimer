@@ -5,6 +5,7 @@
 #include "dispobj.h"
 #include <gemx.h>
 #include <mint/cookie.h>
+#include <stdarg.h>
 
 typedef struct {
 	WORD method, handle, width, height, x, y, pad;
@@ -23,8 +24,80 @@ LOCAL FRAME *active;
 LOCAL BOOLEAN redirected;
 LOCAL BOOLEAN initialized;
 LOCAL BOOLEAN probe_result;
+LOCAL BOOLEAN fill_by_copy, fill_clip_valid;
+LOCAL MFDB fill_source;
+LOCAL WORD fill_color = BLACK, fill_mode = MD_REPLACE, fill_clip[4];
 LOCAL WORD bitmap_handle, bitmap_addr_high, bitmap_addr_low, bitmap_planes;
 LOCAL WORD bitmap_width, bitmap_height, bitmap_stride, bitmap_stand;
+LOCAL BOOLEAN log_started, log_failed;
+LOCAL STR128 log_path, request_path;
+LOCAL CONST CHAR *request_source = "default";
+LOCAL CHAR request_value;
+
+LOCAL CONST CHAR *method_name (WORD value)
+{
+	switch (value)
+	{
+		case FRAME_AUTO: return "auto";
+		case FRAME_BITMAP: return "A (EdDI bitmap)";
+		case FRAME_SCREEN: return "B (logical screen)";
+		case FRAME_DIRECT: return "C (direct)";
+	}
+	return "unknown";
+}
+
+LOCAL VOID frame_log (CONST CHAR *format, ...)
+{
+	FILE *file;
+	va_list args;
+	if (log_failed) return;
+	if (!log_started)
+	{
+		if (strlen (app_path) + sizeof ("FRAME.LOG") > sizeof (log_path))
+			strcpy (log_path, "FRAME.LOG");
+		else
+			snprintf (log_path, sizeof (log_path), "%sFRAME.LOG", app_path);
+	}
+	file = fopen (log_path, log_started ? "a" : "w");
+	if (!file)
+	{
+		fprintf (stderr, "FRAME.LOG: cannot open %s\n", log_path);
+		log_failed = TRUE;
+		return;
+	}
+	log_started = TRUE;
+	va_start (args, format);
+	vfprintf (file, format, args);
+	va_end (args);
+	if (ferror (file))
+	{
+		fprintf (stderr, "FRAME.LOG: cannot write %s\n", log_path);
+		log_failed = TRUE;
+	}
+	if (fclose (file) && !log_failed)
+	{
+		fprintf (stderr, "FRAME.LOG: cannot close %s\n", log_path);
+		log_failed = TRUE;
+	}
+}
+
+LOCAL VOID frame_selection (WORD request, WORD selected)
+{
+	frame_log ("selection request=%s source=%s path=%s value=%c active=%s\n",
+	           method_name (request), request_source, request_path, request_value ? request_value : '-',
+	           method_name (selected));
+}
+
+LOCAL CONST CHAR *window_name (WORD class)
+{
+	switch (class)
+	{
+		case CLASS_A3D: return "A3D";
+		case CLASS_CMO: return "CMO";
+		case CLASS_PUF: return "PUF";
+	}
+	return "other";
+}
 
 LOCAL BOOLEAN cookie (LONG name)
 {
@@ -125,29 +198,78 @@ LOCAL WORD requested (VOID)
 	FILE *file;
 	CHAR value[16], path[128];
 	CHAR *env = getenv ("RTM_FRAME");
-	if (env && env[0]) return env[0] == 'A' ? FRAME_BITMAP :
-		env[0] == 'B' ? FRAME_SCREEN : env[0] == 'C' ? FRAME_DIRECT : FRAME_AUTO;
+	request_source = "default"; request_path[0] = 0; request_value = 0;
+	if (env && env[0])
+	{
+		request_source = "environment"; request_value = env[0];
+		strcpy (request_path, "RTM_FRAME");
+		return env[0] == 'A' ? FRAME_BITMAP :
+		       env[0] == 'B' ? FRAME_SCREEN : env[0] == 'C' ? FRAME_DIRECT : FRAME_AUTO;
+	}
 	file = fopen ("FRAME.CFG", "r");
-	if (!file && app_path[0])
+	if (file) { request_source = "FRAME.CFG"; strcpy (request_path, "FRAME.CFG"); }
+	else if (app_path[0])
 	{
 		snprintf (path, sizeof (path), "%sFRAME.CFG", app_path);
 		file = fopen (path, "r");
+		if (file) { request_source = "FRAME.CFG"; strcpy (request_path, path); }
 	}
 	if (!file) return FRAME_AUTO;
 	if (fgets (value, sizeof (value), file) && value[0])
+	{
+		request_value = value[0];
 		method = value[0] == 'A' ? FRAME_BITMAP : value[0] == 'B' ? FRAME_SCREEN :
 		         value[0] == 'C' ? FRAME_DIRECT : FRAME_AUTO;
+	}
 	fclose (file);
 	return method;
 }
 
-/* Some drivers have the EdDI cookie but send solid fills meant for a bitmap to
-   the screen (xVDI on the ATW800/2, 256 colours and more). Fill a few pixels of
-   a bitmap in two colours: if they read back the same, the fills went elsewhere. */
+#define FILL_ROWS 16
+
+LOCAL VOID copy_fill (WORD handle, MFDB *bitmap, WORD color, WORD xy[4])
+{
+	WORD points[8], colors[2], y, x1, y1, x2, y2;
+	if (!fill_source.fd_addr) return;
+	x1 = max (min (xy[0], xy[2]), 0); x2 = min (max (xy[0], xy[2]), bitmap->fd_w - 1);
+	y1 = max (min (xy[1], xy[3]), 0); y2 = min (max (xy[1], xy[3]), bitmap->fd_h - 1);
+	x2 = min (x2, fill_source.fd_w - 1);
+	if (x1 > x2 || y1 > y2) return;
+	colors[0] = color; colors[1] = WHITE;
+	points[0] = 0; points[1] = 0; points[2] = x2 - x1;
+	points[4] = x1; points[6] = x2;
+	for (y = y1; y <= y2; y += FILL_ROWS)
+	{
+		points[5] = y; points[7] = min (y + FILL_ROWS - 1, y2);
+		points[3] = points[7] - y;
+		vrt_cpyfm (handle, MD_REPLACE, points, &fill_source, bitmap, colors);
+	}
+}
+
+LOCAL BOOLEAN fill_arrives (WORD handle, MFDB *bitmap, BOOLEAN copy)
+{
+	WORD xy[4] = {0, 0, 15, 0}, i, pixel[2], index[2];
+	for (i = 0; i < 2; i++)
+	{
+		if (copy) copy_fill (handle, bitmap, i ? WHITE : BLACK, xy);
+		else
+		{
+			vsf_color (handle, i ? WHITE : BLACK);
+			vr_recfl (handle, xy);
+		}
+		v_get_pixel (handle, 8, 0, &pixel[i], &index[i]);
+	}
+	frame_log ("bitmap probe %s black pixel=%d index=%d; white pixel=%d index=%d\n",
+	           copy ? "copy" : "direct", pixel[0], index[0], pixel[1], index[1]);
+	return pixel[0] != pixel[1] || index[0] != index[1];
+}
+
 LOCAL BOOLEAN bitmap_probe (VOID)
 {
-	WORD in[20], out[57], xy[8], i, handle = physical_handle, pixel[2], index[2];
+	WORD in[20], out[57], xy[8], i, handle = physical_handle;
 	MFDB bitmap = {0}, screen = {0};
+	BOOLEAN usable;
+	fill_by_copy = FALSE;
 	for (i = 0; i < 10; i++) in[i] = 1;
 	in[10] = RC;
 	in[11] = ((screen_width + 15) & ~15) - 1; in[12] = 1;
@@ -156,41 +278,83 @@ LOCAL BOOLEAN bitmap_probe (VOID)
 	bitmap.fd_w = in[11] + 1; bitmap.fd_h = 2;
 	bitmap.fd_wdwidth = bitmap.fd_w / 16;
 	v_opnbm (in, &bitmap, &handle, out);
-	if (!handle) return FALSE;
-	if (!bitmap.fd_addr) { v_clsbm (handle); return FALSE; }
+	if (!handle)
+	{
+		frame_log ("bitmap probe FAIL: v_opnbm returned no handle\n");
+		return FALSE;
+	}
+	if (!bitmap.fd_addr)
+	{
+		frame_log ("bitmap probe FAIL: v_opnbm returned no address (handle=%d)\n", handle);
+		v_clsbm (handle);
+		return FALSE;
+	}
+	if (!frame_bitmap_geometry (&bitmap, screen_planes) || bitmap.fd_w < (in[11] + 1) || bitmap.fd_h < 2)
+	{
+		frame_log ("bitmap probe FAIL: invalid geometry width=%d height=%d stride=%d planes=%d stand=%d\n",
+		           bitmap.fd_w, bitmap.fd_h, bitmap.fd_wdwidth, bitmap.fd_nplanes, bitmap.fd_stand);
+		v_clsbm (handle);
+		return FALSE;
+	}
+	frame_log ("bitmap probe opened handle=%d width=%d height=%d stride=%d planes=%d stand=%d\n",
+	           handle, bitmap.fd_w, bitmap.fd_h, bitmap.fd_wdwidth, bitmap.fd_nplanes, bitmap.fd_stand);
 	xy[0] = xy[4] = 0; xy[1] = xy[5] = 0;
 	xy[2] = xy[6] = screen_width - 1; xy[3] = xy[7] = 1;
 	vs_clip (vdi_handle, FALSE, xy);
 	vro_cpyfm (vdi_handle, S_ONLY, xy, &screen, &bitmap);
 	vswr_mode (handle, MD_REPLACE);
 	vsf_interior (handle, FIS_SOLID);
-	xy[2] = 15; xy[3] = 0;
-	for (i = 0; i < 2; i++)
+	usable = fill_arrives (handle, &bitmap, FALSE);
+	if (!usable)
 	{
-		vsf_color (handle, i ? WHITE : BLACK);
-		vr_recfl (handle, xy);
-		v_get_pixel (handle, 8, 0, &pixel[i], &index[i]);
-	}
-	if (pixel[0] == pixel[1] && index[0] == index[1])
-	{
-		/* The bitmap still has the screen's first lines: put them back. */
-		xy[2] = screen_width - 1; xy[3] = 1;
+		frame_log ("bitmap probe direct FAIL: fills did not change the bitmap\n");
 		vro_cpyfm (vdi_handle, S_ONLY, xy, &bitmap, &screen);
-		v_clsbm (handle);
-		return FALSE;
+		memset (&fill_source, 0, sizeof (fill_source));
+		fill_source.fd_w = bitmap.fd_w; fill_source.fd_h = FILL_ROWS;
+		fill_source.fd_wdwidth = bitmap.fd_wdwidth; fill_source.fd_nplanes = 1;
+		fill_source.fd_addr = malloc ((LONG)bitmap.fd_wdwidth * 2 * FILL_ROWS);
+		if (fill_source.fd_addr)
+		{
+			memset (fill_source.fd_addr, 0xff, (LONG)bitmap.fd_wdwidth * 2 * FILL_ROWS);
+			usable = fill_by_copy = fill_arrives (handle, &bitmap, TRUE);
+			if (!usable)
+			{
+				vro_cpyfm (vdi_handle, S_ONLY, xy, &bitmap, &screen);
+				free (fill_source.fd_addr); fill_source.fd_addr = NULL;
+			}
+		}
+		else frame_log ("bitmap probe copy FAIL: cannot allocate fill source\n");
 	}
 	v_clsbm (handle);
+	frame_log ("bitmap probe %s fills=%s\n", usable ? "PASS" : "FAIL",
+	           fill_by_copy ? "copy" : "direct");
+	return usable;
+}
+
+LOCAL BOOLEAN fill_copied (WORD handle, WORD xy[4])
+{
+	WORD part[4];
+	if (!fill_by_copy || !active || active->method != FRAME_BITMAP || fill_mode != MD_REPLACE)
+		return FALSE;
+	if (!fill_clip_valid) return TRUE;
+	part[0] = max (min (xy[0], xy[2]), fill_clip[0]);
+	part[1] = max (min (xy[1], xy[3]), fill_clip[1]);
+	part[2] = min (max (xy[0], xy[2]), fill_clip[2]);
+	part[3] = min (max (xy[1], xy[3]), fill_clip[3]);
+	if (part[0] <= part[2] && part[1] <= part[3])
+		copy_fill (handle, &active->bitmap, fill_color, part);
 	return TRUE;
 }
 
 GLOBAL BOOLEAN frame_bitmap_default (WORD planes, BOOLEAN eddi)
 {
-	return eddi && planes > 0 && planes < 8;
+	return eddi && planes > 0;
 }
 
 GLOBAL VOID frame_init (VOID)
 {
 	WORD request;
+	BOOLEAN eddi, native;
 	if (initialized) return;
 	initialized = TRUE;
 	screen_handle = vdi_handle;
@@ -199,24 +363,46 @@ GLOBAL VOID frame_init (VOID)
 	screen_info ();
 	request = method == FRAME_AUTO ? requested () : method;
 	selected = FRAME_DIRECT;
-	if (request == FRAME_BITMAP || (request == FRAME_AUTO && cookie (C_EdDI)))
+	eddi = cookie (C_EdDI);
+	native = native_screen ();
+	frame_log ("screen=%dx%d planes=%d physical=%d virtual=%d EdDI=%s native=%s\n",
+	           screen_width, screen_height, screen_planes, physical_handle, screen_handle,
+	           eddi ? "yes" : "no", native ? "yes" : "no");
+	if (request == FRAME_BITMAP || (request == FRAME_AUTO && eddi))
 	{
-		BOOLEAN eddi = cookie (C_EdDI);
-		if (eddi && (request == FRAME_BITMAP || frame_bitmap_default (screen_planes, eddi)) &&
-		    bitmap_probe ())
-			selected = FRAME_BITMAP;
-		return;
+		if (!eddi) frame_log ("bitmap probe SKIP: EdDI cookie absent\n");
+		else if (request == FRAME_AUTO && !frame_bitmap_default (screen_planes, eddi))
+			frame_log ("bitmap probe SKIP: invalid screen depth %d\n", screen_planes);
+		else if (bitmap_probe ()) selected = FRAME_BITMAP;
+		goto done;
 	}
-	if (request == FRAME_DIRECT) return;
-	if (!native_screen ()) return;
+	if (request == FRAME_DIRECT) goto done;
+	if (request == FRAME_AUTO && !eddi)
+		frame_log ("bitmap probe SKIP: EdDI cookie absent\n");
+	if (!native)
+	{
+		frame_log ("native screen probe SKIP: not a supported native TT mode\n");
+		goto done;
+	}
 	screen_size = ((LONG)screen_width + 15) / 16 * 2 * screen_height * screen_planes;
-	if (screen_size <= 0 || screen_size > 2L * 1024 * 1024) return;
+	if (screen_size <= 0 || screen_size > 2L * 1024 * 1024)
+	{
+		frame_log ("native screen probe SKIP: unsupported buffer size %ld\n", screen_size);
+		goto done;
+	}
 	screen_memory = malloc (screen_size + 256L);
-	if (!screen_memory) return;
+	if (!screen_memory)
+	{
+		frame_log ("native screen probe FAIL: cannot allocate %ld bytes\n", screen_size);
+		goto done;
+	}
 	screen_buffer = (VOID *)(((ULONG)screen_memory + 255L) & ~255L);
 	probe_result = screen_probe ();
+	frame_log ("native screen probe %s\n", probe_result ? "PASS" : "FAIL");
 	if (probe_result) selected = FRAME_SCREEN;
 	else { free (screen_memory); screen_memory = screen_buffer = NULL; }
+done:
+	frame_selection (request, selected);
 }
 
 GLOBAL VOID frame_term (VOID)
@@ -224,6 +410,9 @@ GLOBAL VOID frame_term (VOID)
 	screen_restore ();
 	if (screen_memory) free (screen_memory);
 	screen_memory = screen_buffer = NULL;
+	if (fill_source.fd_addr) free (fill_source.fd_addr);
+	fill_source.fd_addr = NULL;
+	fill_by_copy = fill_clip_valid = FALSE;
 	active = NULL;
 	selected = FRAME_DIRECT;
 	initialized = FALSE;
@@ -260,6 +449,7 @@ GLOBAL VOID frame_force (WORD value)
 {
 	frame_term ();
 	method = value;
+	request_source = "programmatic override"; request_path[0] = 0; request_value = 0;
 	frame_init ();
 }
 
@@ -370,10 +560,17 @@ LOCAL BOOLEAN bitmap_open (FRAME *frame, WINDOWP window)
 	if (!frame->handle || !frame_bitmap_geometry (&frame->bitmap, screen_planes) ||
 	    frame->bitmap.fd_w < frame->width + frame->pad || frame->bitmap.fd_h < frame->height)
 	{
+		frame_log ("window=%s handle=%d fallback=C (direct) global=%s: bitmap handle=%d address=%04x%04x size=%dx%d stride=%d planes=%d stand=%d requested=%dx%d pad=%d screen_planes=%d\n",
+		           window_name (window->class), window->handle, method_name (selected),
+		           frame->handle, bitmap_addr_high, bitmap_addr_low, bitmap_width, bitmap_height,
+		           bitmap_stride, bitmap_planes, bitmap_stand, frame->width, frame->height, frame->pad, screen_planes);
 		bitmap_close (frame);
 		frame->method = FRAME_DIRECT;
 		return FALSE;
 	}
+	frame_log ("window=%s handle=%d bitmap open handle=%d size=%dx%d stride=%d planes=%d stand=%d\n",
+	           window_name (window->class), window->handle, frame->handle, bitmap_width, bitmap_height,
+	           bitmap_stride, bitmap_planes, bitmap_stand);
 	return TRUE;
 }
 
@@ -421,7 +618,12 @@ GLOBAL BOOLEAN frame_begin (WINDOWP window, CONST RECT *dirty)
 	if (!window->frame)
 	{
 		window->frame = malloc (sizeof (FRAME));
-		if (!window->frame) return FALSE;
+		if (!window->frame)
+		{
+			frame_log ("window=%s handle=%d fallback=C (direct) global=%s: cannot allocate frame\n",
+			           window_name (window->class), window->handle, method_name (selected));
+			return FALSE;
+		}
 		memset (window->frame, 0, sizeof (FRAME));
 	}
 	frame = (FRAME *)window->frame;
@@ -457,7 +659,7 @@ GLOBAL BOOLEAN frame_begin (WINDOWP window, CONST RECT *dirty)
 	line_default (vdi_handle);
 	text_default (vdi_handle);
 	vsf_interior (vdi_handle, FIS_SOLID);
-	vsf_color (vdi_handle, WHITE);
+	frame_vsf_color (vdi_handle, WHITE);
 	{
 		WORD xy[4];
 		rect2array (&clip, xy);
@@ -513,13 +715,20 @@ GLOBAL VOID frame_clip (WORD handle, BOOLEAN flag, WORD xy[4])
 {
 	if (active && active->method == FRAME_BITMAP)
 	{
+		BOOLEAN empty;
 		xy[0] -= active->x; xy[1] -= active->y;
 		xy[2] -= active->x; xy[3] -= active->y;
 		if (xy[0] < 0) xy[0] = 0;
 		if (xy[1] < 0) xy[1] = 0;
 		if (xy[2] >= active->width + active->pad) xy[2] = active->width + active->pad - 1;
 		if (xy[3] >= active->height) xy[3] = active->height - 1;
-		if (xy[2] < xy[0] || xy[3] < xy[1]) flag = FALSE;
+		empty = xy[2] < xy[0] || xy[3] < xy[1];
+		fill_clip_valid = !flag || !empty;
+		fill_clip[0] = flag && !empty ? xy[0] : 0;
+		fill_clip[1] = flag && !empty ? xy[1] : 0;
+		fill_clip[2] = flag && !empty ? xy[2] : active->bitmap.fd_w - 1;
+		fill_clip[3] = flag && !empty ? xy[3] : active->bitmap.fd_h - 1;
+		if (empty) flag = FALSE;
 	}
 	vs_clip (handle, flag, xy);
 }
@@ -551,18 +760,30 @@ GLOBAL VOID frame_v_gtext (WORD handle, WORD x, WORD y, const char *text)
 	v_gtext (handle, x, y, text);
 }
 
+GLOBAL VOID frame_vsf_color (WORD handle, WORD color)
+{
+	fill_color = color;
+	vsf_color (handle, color);
+}
+
+GLOBAL VOID frame_vswr_mode (WORD handle, WORD mode)
+{
+	fill_mode = mode;
+	vswr_mode (handle, mode);
+}
+
 GLOBAL VOID frame_v_bar (WORD handle, WORD xy[4])
 {
 	WORD copy[4];
 	memcpy (copy, xy, sizeof (copy)); translate (copy, 4);
-	v_bar (handle, copy);
+	if (!fill_copied (handle, copy)) v_bar (handle, copy);
 }
 
 GLOBAL VOID frame_v_recfl (WORD handle, WORD xy[4])
 {
 	WORD copy[4];
 	memcpy (copy, xy, sizeof (copy)); translate (copy, 4);
-	vr_recfl (handle, copy);
+	if (!fill_copied (handle, copy)) vr_recfl (handle, copy);
 }
 
 GLOBAL VOID frame_v_pmarker (WORD handle, WORD count, WORD *xy)

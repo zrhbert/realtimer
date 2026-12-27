@@ -45,6 +45,12 @@
 #include "export.h"
 #include "windows.h"
 
+#ifndef vsf_color
+#define vsf_color frame_vsf_color
+#endif
+#ifndef vswr_mode
+#define vswr_mode frame_vswr_mode
+#endif
 #ifndef vr_recfl
 #define vr_recfl frame_v_recfl
 #endif
@@ -3591,7 +3597,7 @@ LOCAL VOID fix_menu (WINDOWP window)
 
   objc_rect (menu, THEBAR, &bbox, FALSE);        /* Rechteck der Menüzeile */
 
-  if (window->handle != DESK)                    /* Keine Accessories */
+  if (window->handle != DESK && window->class == class_desk) /* Keine Accessories */
   {                                              /* Menübaum umhängen */
     menu [menubox].ob_height   = menu [menubox + 1].ob_height;
     menu [menubox].ob_tail     = menu [menubox].ob_head;

@@ -766,6 +766,73 @@ static int test_cmo_redraw (FILE *out)
 	return failures ? 1 : 0;
 }
 
+static int test_a3d_mono_positions (FILE *out)
+{
+	static WORD pixels[160 * 112];
+	RECT work = {64, 64, 160, 112};
+	WINDOW window = {0};
+	WORD work_in[11], work_out[57], i, x, y, old_colors = colors, physical_colors;
+	WORD old_handle = vdi_handle;
+	BOOLEAN old_rects = test_space_rects;
+	RECT old_visible = test_visible_space;
+	DISPOBJP object;
+	SPACESTATP state;
+	int failures = 0;
+	if (appl_init () < 0) return 1;
+	vdi_handle = graf_handle (&x, &y, &x, &y);
+	for (i = 0; i < 10; i++) work_in[i] = 1;
+	work_in[10] = RC;
+	v_opnvwk (work_in, &vdi_handle, work_out);
+	physical_colors = work_out[13];
+	if (!vdi_handle) { appl_exit (); return 1; }
+	v_hide_c (vdi_handle);
+	space_clip (&work);
+	window.class = CLASS_A3D; window.opened = 1; window.handle = DESK; window.scroll = work;
+	test_visible_space = work; test_space_rects = TRUE;
+	object = CreateSpaceDispobj (&window, WUERFEL, 0, &work);
+	object->set_type (object, DOTypeSpaceMode, MONO);
+	object->set_uni (object, DOUniSpaceCrosshair, 0);
+	object->set_uni (object, DOUniSpaceDisplay, 2);
+	state = &object->status->space;
+	colors = 2;
+	DrawSpace (object);
+	FinishSpace (object);
+	save_space_pixels (&work, pixels);
+	state->position[1].x = 60;
+	state->position[1].y = -50;
+	state->position[1].z = 40;
+	state->kneu = TRUE;
+	DrawSpace (object);
+	if (!object->new)
+	{
+		fputs ("FAIL monochrome A3D coordinate changes did not request a full scene redraw\n", out);
+		failures++;
+	}
+	if (physical_colors <= 2 && !space_pixel_differences (&work, &work, pixels))
+	{
+		fputs ("FAIL monochrome A3D did not draw the changed position\n", out);
+		failures++;
+	}
+	FinishSpace (object);
+	save_space_pixels (&work, pixels);
+	object->new = TRUE;
+	DrawSpace (object);
+	if (physical_colors <= 2 && space_pixel_differences (&work, &work, pixels))
+	{
+		fputs ("FAIL monochrome A3D coordinate redraw differs from a full redraw\n", out);
+		failures++;
+	}
+	object->delete (object);
+	test_space_rects = old_rects; test_visible_space = old_visible;
+	colors = old_colors;
+	vs_clip (vdi_handle, FALSE, (WORD[4]){0, 0, 0, 0});
+	v_show_c (vdi_handle, 1);
+	v_clsvwk (vdi_handle);
+	vdi_handle = old_handle;
+	appl_exit ();
+	return failures;
+}
+
 static int test_cmo_covered_redraw (FILE *out)
 {
 	DISPOBJ object = {0};
@@ -993,6 +1060,10 @@ int test_dispobj (FILE *out)
 		}
 		text_object->delete (text_object);
 	}
-	return failures + test_cmo_redraw (out) + test_top_view (out)
-		+ test_update_dispobjs (out) + test_cmo_covered_redraw (out);
+	failures += test_cmo_redraw (out);
+	failures += test_top_view (out);
+	failures += test_a3d_mono_positions (out);
+	failures += test_update_dispobjs (out);
+	failures += test_cmo_covered_redraw (out);
+	return failures;
 }

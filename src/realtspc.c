@@ -510,6 +510,40 @@ PRIVATE BOOLEAN progress_text (WORD object, CONST BYTE *text)
 	return TRUE;
 }
 
+PRIVATE VOID progress_time_update (WINDOWP window, WORD object, CONST BYTE *text)
+{
+	TEDINFO *info = aktstat[object].ob_spec.tedinfo;
+	CONST CHAR *old = info->te_ptext, *prefix;
+	STRING previous;
+	WORD offset = 0, i, start, end, width, length = strlen (text), old_length;
+	RECT field, area;
+	BOOLEAN opened = window->opened > 0;
+	if (strcmp (old, text) == 0) return;
+	strncpy (previous, old, sizeof (previous) - 1);
+	previous[sizeof (previous) - 1] = 0;
+	old_length = strlen (previous);
+	progress_text (object, text);
+	if (!opened || gl_wbox <= 0) return;
+	objc_rect (aktstat, object, &field, FALSE);
+	prefix = info->te_ptmplt ? strchr (info->te_ptmplt, '_') : NULL;
+	if (prefix) offset = (WORD)(prefix - info->te_ptmplt);
+	i = 0;
+	while (i < length)
+	{
+		while (i < length && i < old_length && previous[i] == text[i]) i++;
+		if (i == length) break;
+		start = i;
+		while (i < length && (i >= old_length || previous[i] != text[i])) i++;
+		end = i;
+		area = field;
+		area.x += (offset + start) * gl_wbox;
+		width = (end - start) * gl_wbox;
+		if (width > field.x + field.w - area.x) width = field.x + field.w - area.x;
+		area.w = width;
+		if (area.w > 0) draw_object_area (window, object, &area);
+	}
+}
+
 PRIVATE WORD progress_module_event (const BYTE *title, const BYTE *text)
 {
 	if (!progress_active || strncmp ((const char *)title, "Initialisierung ", 16) != 0)
@@ -554,7 +588,7 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 	static	STRING stitle;
 	AKTSTATUS	*status;
 	WORD phase = progress_module_event (title, text);
-	BOOLEAN changed, was_open, title_changed = FALSE;
+	BOOLEAN changed, was_open;
 	window = search_window (CLASS_DIALOG, SRCH_ANY, 100+AKTSTAT);
 	was_open = window && window->opened > 0;
 	
@@ -584,7 +618,6 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 			{
 				snprintf (window->name, sizeof(window->name), "%s", stitle);
 				wind_set_str (window->handle, WF_NAME, stitle);
-				title_changed = TRUE;
 			}
 			window->milli = 0;
 		}
@@ -607,7 +640,7 @@ GLOBAL VOID daktstatus (const BYTE *title, const BYTE *text)
 				
 		if (! open_dialog (100+AKTSTAT)) hndl_alert (ERR_NOOPEN);
 		
-		if (!was_open || title_changed) draw_object(window, ROOT);
+		if (!was_open) draw_object(window, ROOT);
 		else if (changed) draw_object(window, AKTTEXT);
 
 		/* "Ende" ist die Konvention aller Modul-Initialisierungen fuer
@@ -651,12 +684,10 @@ GLOBAL VOID set_daktstat	(WORD percent)
 		progress_time_text (0, s);
 	else
 		strcpy ((char *)s, "        ");
-	changed = progress_text (AKTERWARTZEIT, s);
-	if (changed && window->opened) draw_object (window, AKTERWARTZEIT);
+	progress_time_update (window, AKTERWARTZEIT, s);
 
 	progress_time_text (time, s);
-	changed = progress_text (AKTLAUFZEIT, s);
-	if (changed && window->opened) draw_object (window, AKTLAUFZEIT);
+	progress_time_update (window, AKTLAUFZEIT, s);
 
 	/* Schieberlänge anpassen */
 	old_width = aktstat[AKTWORKSLIDER].ob_width;

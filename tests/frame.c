@@ -4,6 +4,19 @@
 #include "../src/realtspc.h"
 #include "../src/dispobj.h"
 #include <mint/cookie.h>
+#include "../src/frame.c"
+
+static BOOLEAN frame_log_contains (CONST CHAR *text)
+{
+	FILE *file = fopen ("FRAME.LOG", "r");
+	CHAR line[512];
+	BOOLEAN found = FALSE;
+	if (!file) return FALSE;
+	while (fgets (line, sizeof (line), file))
+		if (strstr (line, text)) { found = TRUE; break; }
+	fclose (file);
+	return found;
+}
 
 int test_frame (FILE *out)
 {
@@ -11,6 +24,7 @@ int test_frame (FILE *out)
 	RECT old_desk = desk, area = {64, 64, 401, 300};
 	WORD work_in[11], work_out[57], i, x, y, pixel, color, handle;
 	WORD old_colors = colors, old_handle = vdi_handle, info[7], screen_handle;
+	STR128 old_path;
 	LONG eddi;
 	BOOLEAN has_eddi;
 	BOOLEAN framed;
@@ -18,11 +32,15 @@ int test_frame (FILE *out)
 	WORD palette[8];
 	int failures = 0;
 
-	if (!frame_bitmap_default (4, TRUE) || frame_bitmap_default (4, FALSE) ||
-	    frame_bitmap_default (8, TRUE) || frame_bitmap_default (16, TRUE) ||
-	    frame_bitmap_default (24, TRUE))
+	strcpy (old_path, app_path);
+	app_path[0] = 0;
+	if (!frame_bitmap_default (1, TRUE) || !frame_bitmap_default (4, TRUE) ||
+	    !frame_bitmap_default (8, TRUE) || !frame_bitmap_default (16, TRUE) ||
+	    !frame_bitmap_default (24, TRUE) || !frame_bitmap_default (32, TRUE) ||
+	    frame_bitmap_default (0, TRUE) || frame_bitmap_default (4, FALSE) ||
+	    frame_bitmap_default (8, FALSE))
 	{
-		fputs ("FAIL automatic EdDI selection did not preserve low depth and disable high depth\n", out);
+		fputs ("FAIL automatic EdDI selection did not allow all valid depths with EdDI\n", out);
 		failures++;
 	}
 	{
@@ -137,7 +155,31 @@ int test_frame (FILE *out)
 		fputs ("FAIL forced direct frame must not allocate or redirect\n", out);
 		failures++;
 	}
+	if (!frame_log_contains ("request=C (direct) source=programmatic override") ||
+	    !frame_log_contains ("active=C (direct)"))
+	{
+		fputs ("FAIL FRAME.LOG did not record the active direct method and its source\n", out);
+		failures++;
+	}
 	has_eddi = Getcookie (C_EdDI, &eddi) == 0;
+	{
+		FILE *config = fopen ("FRAME.CFG", "w");
+		if (!config) { fputs ("FAIL could not prepare FRAME.CFG for logging\n", out); failures++; }
+		else
+		{
+			fputs ("A\n", config);
+			fclose (config);
+			frame_force (FRAME_AUTO);
+			if (!frame_log_contains ("request=A (EdDI bitmap) source=FRAME.CFG path=FRAME.CFG value=A") ||
+			    (has_eddi ? !frame_log_contains ("bitmap probe ") :
+			                !frame_log_contains ("bitmap probe SKIP: EdDI cookie absent")))
+			{
+				fputs ("FAIL FRAME.LOG did not record configured A and its probe result\n", out);
+				failures++;
+			}
+			remove ("FRAME.CFG");
+		}
+	}
 	frame_force (FRAME_BITMAP);
 	if (!has_eddi && frame_method () != FRAME_DIRECT)
 	{
@@ -145,6 +187,11 @@ int test_frame (FILE *out)
 		failures++;
 	}
 	frame_force (FRAME_AUTO);
+	if (!frame_log_contains ("source=default"))
+	{
+		fputs ("FAIL FRAME.LOG did not record automatic selection\n", out);
+		failures++;
+	}
 	for (i = 0; i < 8; i++) palette[i] = signal_color (i);
 	if (colors > 4 && (palette[0] == BLACK || palette[0] == palette[1]))
 	{
@@ -155,6 +202,9 @@ int test_frame (FILE *out)
 	{
 		RECT odd = {120, 85, 244, 208};
 		WORD xy[4] = {235, 180, 235, 210}, extra[4] = {210, 207, 220, 207};
+		BOOLEAN old_copy = fill_by_copy, allocated = FALSE;
+		MFDB old_source = fill_source;
+		WORD old_color = fill_color, old_mode = fill_mode;
 		frame_close (&window);
 		window.scroll = odd;
 		set_clip (TRUE, &odd);
@@ -163,6 +213,50 @@ int test_frame (FILE *out)
 			vsf_color (vdi_handle, WHITE);
 			frame_v_recfl (vdi_handle, (WORD[4]){120, 85, 363, 292});
 			line_default (vdi_handle);
+			if (!fill_source.fd_addr)
+			{
+				FRAME *frame = (FRAME *)window.frame;
+				memset (&fill_source, 0, sizeof (fill_source));
+				fill_source.fd_w = frame->bitmap.fd_w; fill_source.fd_h = FILL_ROWS;
+				fill_source.fd_wdwidth = frame->bitmap.fd_wdwidth; fill_source.fd_nplanes = 1;
+				fill_source.fd_addr = malloc ((LONG)fill_source.fd_wdwidth * 2 * FILL_ROWS);
+				if (fill_source.fd_addr)
+				{
+					memset (fill_source.fd_addr, 0xff, (LONG)fill_source.fd_wdwidth * 2 * FILL_ROWS);
+					allocated = TRUE;
+				}
+			}
+			if (fill_source.fd_addr)
+			{
+				WORD p, c;
+				FRAME *frame = (FRAME *)window.frame;
+				fill_by_copy = TRUE;
+				vsf_color (vdi_handle, WHITE);
+				vr_recfl (vdi_handle, (WORD[4]){0, 0, frame->bitmap.fd_w - 1, frame->bitmap.fd_h - 1});
+				frame_clip (vdi_handle, TRUE, (WORD[4]){130, 95, 145, 110});
+				frame_vsf_color (vdi_handle, BLACK);
+				frame_vswr_mode (vdi_handle, MD_REPLACE);
+				frame_v_recfl (vdi_handle, (WORD[4]){120, 85, 160, 125});
+				v_get_pixel (vdi_handle, 20, 20, &p, &c);
+				if ((colors > 2 ? c : p) != (colors > 2 ? BLACK : 1))
+				{ fputs ("FAIL EdDI raster fill did not paint the clipped interior\n", out); failures++; }
+				v_get_pixel (vdi_handle, 10, 10, &p, &c);
+				if ((colors > 2 ? c : p) != (colors > 2 ? WHITE : 0))
+				{ fputs ("FAIL EdDI raster fill escaped its clipping rectangle\n", out); failures++; }
+				frame_clip (vdi_handle, TRUE, (WORD[4]){-30, -30, -10, -10});
+				frame_v_recfl (vdi_handle, (WORD[4]){120, 85, 160, 125});
+				v_get_pixel (vdi_handle, 40, 35, &p, &c);
+				if ((colors > 2 ? c : p) != (colors > 2 ? WHITE : 0))
+				{ fputs ("FAIL EdDI raster fill treated an empty clip as the full bitmap\n", out); failures++; }
+				frame_clip (vdi_handle, FALSE, (WORD[4]){0, 0, 0, 0});
+				frame_v_recfl (vdi_handle, (WORD[4]){150, 115, 160, 125});
+				v_get_pixel (vdi_handle, 40, 35, &p, &c);
+				if ((colors > 2 ? c : p) != (colors > 2 ? BLACK : 1))
+				{ fputs ("FAIL EdDI raster fill failed with clipping disabled\n", out); failures++; }
+				frame_clip (vdi_handle, TRUE, (WORD[4]){120, 85, 363, 292});
+			}
+			if (allocated) { free (fill_source.fd_addr); fill_source = old_source; }
+			fill_by_copy = old_copy; fill_color = old_color; fill_mode = old_mode;
 			frame_v_pline (vdi_handle, 2, xy);
 			frame_v_pline (vdi_handle, 2, extra);
 			{
@@ -326,6 +420,7 @@ int test_frame (FILE *out)
 		}
 	}
 	frame_force (FRAME_DIRECT);
+	strcpy (app_path, old_path);
 	handle = vdi_handle;
 	if (handle) v_clsvwk (handle);
 	vdi_handle = old_handle;

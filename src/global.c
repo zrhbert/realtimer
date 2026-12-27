@@ -29,6 +29,10 @@ GLOBAL WORD hndl_alert _((WORD alert_id));    /* prototype from dialog.h, which 
 #include "global.h"
 #include "frame.h"
 
+#ifndef vswr_mode
+#define vswr_mode frame_vswr_mode
+#endif
+
 
 /****** DEFINES **************************************************************/
 
@@ -881,7 +885,7 @@ GLOBAL WORD hndl_dial (OBJECT *tree,
 
 {
   RECT r;
-  WORD exit_obj;
+  WORD exit_obj, saved_hidden, i;
   MFDB screen, buffer;
   MFDB *screenp, *bufferp;
 
@@ -899,13 +903,12 @@ GLOBAL WORD hndl_dial (OBJECT *tree,
   objc_draw (tree, ROOT, MAX_DEPTH, r.x, r.y, r.w, r.h); /* Zeichnen */
   draw_oblines (tree);
 
-  show_mouse ();                                        /* Maus ist beim Scrolling zweimal versteckt */
-  show_mouse ();
+  saved_hidden = hidden > 0 ? hidden : 0;
+  for (i = 0; i < saved_hidden; i++) show_mouse ();
   set_mouse (ARROW, NULL);
   exit_obj = formdo (tree, def) & 0x7FFF;               /* Dialog */
   last_mouse ();
-  hide_mouse ();
-  hide_mouse ();
+  for (i = 0; i < saved_hidden; i++) hide_mouse ();
 
   *ok = closedial (tree, grow_shrink, size, screenp, bufferp);
   undo_state (tree, exit_obj, SELECTED);                /* Objekt wieder weiß machen */

@@ -50,6 +50,13 @@ static BOOLEAN same_name (CONST CHAR *a, CONST CHAR *b)
 	return *a == *b;
 }
 
+static BOOLEAN win_filename (CHAR *filename)
+{
+	if (strlen (app_path) + sizeof ("SETUPS\\WINDOWS.WIN") > sizeof (STR128)) return FALSE;
+	sprintf (filename, "%sSETUPS\\WINDOWS.WIN", app_path);
+	return TRUE;
+}
+
 static WORD trim_name (CHAR *name)
 {
 	WORD length = strlen (name), first = 0, i;
@@ -286,7 +293,11 @@ GLOBAL VOID win_open (VOID)
 	WORD x, y, w, h, button, selected = -1, count = 0;
 	BOOLEAN loaded, done = FALSE;
 	WIN_LAYOUT layout;
-	sprintf (filename, "%sWINDOWS.WIN", setup_path);
+	if (!win_filename (filename))
+	{
+		open_alert ("[3][Cannot find window setups.][OK]");
+		return;
+	}
 	loaded = file_exist (filename) ? win_load (filename, layouts, &count) : TRUE;
 	if (!loaded)
 	{

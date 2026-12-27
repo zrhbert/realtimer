@@ -89,8 +89,18 @@ int test_win (FILE *out)
 	WORD count = 0, restored_count = 0, i, x, y, old_top = rtmtop;
 	RTMCLASSP *old_modules = rtmmodules;
 	RECT old_desk = desk;
+	STR128 filename, old_app_path, old_setup_path;
+	BOOLEAN created_directory;
 	int failures = 0;
 	if (appl_init () < 0) return 1;
+	strcpy (old_app_path, app_path);
+	strcpy (old_setup_path, setup_path);
+	strcpy (app_path, "C:\\REALTIMER\\");
+	strcpy (setup_path, "D:\\OTHER\\");
+	if (!win_filename (filename) || strcmp (filename, "C:\\REALTIMER\\SETUPS\\WINDOWS.WIN") != 0)
+	{ fputs ("FAIL WIN used a module's changed setup path instead of the application path\n", out); failures++; }
+	strcpy (app_path, old_app_path);
+	strcpy (setup_path, old_setup_path);
 	desk.x = desk.y = 0; desk.w = 640; desk.h = 400;
 	wind_get (DESK, WF_WORKXYWH, &x, &y, &x, &y);
 	memset (&source, 0, sizeof (source));
@@ -153,11 +163,15 @@ int test_win (FILE *out)
 	if (window.opened != 0)
 	{ fputs ("FAIL WIN did not close a window recorded as closed\n", out); failures++; }
 	source.positions[0].opened = 1;
-	if (win_write ("WINDOWS.WIN", &source, 1))
+	created_directory = Dcreate ("SETUPS") == 0;
+	strcpy (app_path, "");
+	if (!win_filename (filename) || strcmp (filename, "SETUPS\\WINDOWS.WIN") != 0)
+	{ fputs ("FAIL WIN lost its relative SETUPS directory\n", out); failures++; }
+	if (!win_write (filename, &source, 1))
+	{ fputs ("FAIL WIN could not prepare its application setup file\n", out); failures++; }
+	else
 	{
-		STR128 old_path;
-		strcpy (old_path, setup_path);
-		setup_path[0] = 0;
+		strcpy (setup_path, "OTHER\\");
 		opened = 0;
 		redraw_windows[0].handle = 1; redraw_windows[1].handle = 2;
 		redraw_count = ui_event_count = 0;
@@ -166,7 +180,8 @@ int test_win (FILE *out)
 		capture_ui = TRUE;
 		win_open ();
 		capture_ui = FALSE;
-		strcpy (setup_path, old_path);
+		strcpy (app_path, old_app_path);
+		strcpy (setup_path, old_setup_path);
 		if (ui_step != 3 || opened != 1 || ui_dial_count != 4 ||
 		    ui_dials[0] != FMD_START || ui_dials[1] != FMD_FINISH ||
 		    ui_dials[2] != FMD_START || ui_dials[3] != FMD_FINISH)
@@ -177,7 +192,8 @@ int test_win (FILE *out)
 		    ui_events[4] != 2 || ui_events[5] != 2 || ui_events[6] != FMD_START)
 		{ fputs ("FAIL WIN did not finish window redraws before displaying its dialog\n", out); failures++; }
 	}
-	remove ("WINDOWS.WIN");
+	remove (filename);
+	if (created_directory) Ddelete ("SETUPS");
 	rtmmodules = old_modules; rtmtop = old_top; desk = old_desk;
 	remove ("WINTEST.WIN");
 	return failures;
