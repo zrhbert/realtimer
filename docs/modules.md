@@ -192,8 +192,10 @@ Setup fields (Setup is a setup number, Prop. a proportional factor in %):
 - LFA, LFB, MAA, MAE, MTR, SPG, SPO, SPS, Setup: setup number for that
   module, sent as VAR_SET_LFA, VAR_SET_LFB and so on.
 - LFA, LFB, MAA, MAE, MTR, SPG, SPO, SPS, Prop.: sent as VAR_PROP_LFA,
-  VAR_PROP_LFB and so on. Standard: 100. Whether it has an effect depends
-  on the receiving module.
+  VAR_PROP_LFB and so on. Standard: 100. The percentage applies to every
+  value whose P (proportional) box is ticked in that module's setup, so
+  one GEN setup can scale many values at once. Only LFA, LFB, MTR, SPG
+  and SPO use it; MAA, MAE and SPS ignore it.
 - MAN: MAN setup number, sent as VAR_SET_MAN.
 - VAR: VAR setup number, sent as VAR_SET_VAR.
 - GEP Setup and ROT: sent as VAR_SET_GEP and VAR_SET_ROT, but no module
@@ -317,9 +319,10 @@ Related: [CMO](#cmo), [KOO](#koo), [PUF](#puf), [ED4](#ed4), [VAR](#var).
 
 CMO shows Cybermove MIDI positions and volumes. The first instance listens
 to system 1 (MIDI inputs 1-32); the second listens to system 2 (inputs
-33-64). Output > CMO Cybermove Output (Alt+Y) opens a closed CMO window,
-creates the second instance or brings an open one to the front. The window
-title shows the system, for example "CM 1 (1-32)". Use Optionen > CM
+33-64). Output > CMO 1 Cybermove Out (Alt+Y) and CMO 2 Cybermove Out
+(Alt+J) open or bring forward their respective windows. Selecting CMO 2
+creates it if needed. The window title shows the system, for example
+"CM 1 (1-32)". Use Optionen > CM
 System 1 (Alt+6) or CM System 2 (Alt+5) to change the selected window.
 CMO receives MIDI notes on the channel and port that CMI sets for that
 system and decodes input = note / 4 and type = note mod 4 (X, Y, Z,
@@ -740,7 +743,10 @@ Setup fields (one row per signal):
   windows (Abbr. = Abbruch). Std. loads setup 0, where every row is
   stopped.
 
-The P boxes scale the value by VAR_PROP_MTR (percent). MTR receives
+P boxes: a ticked P box multiplies its value by the MTR Prop. percentage
+set in [GEN](#gen) (VAR_PROP_MTR, standard 100) and divides by 100: Winkel
+and Phase in degrees, the Zeit/U step and both radii. An unticked value is
+used as entered. MTR receives
 VAR_SET_MTR (setup), VAR_MTR_UMK (reverse direction), VAR_MTR_PAUSE,
 VAR_MTR_ON0 + signal (on/off) and VAR_MTR_ACC0 + signal (speed in percent,
 100 after a reset). LFA and LFB add VAR_LFA_MTR_POS0 / VAR_LFB_MTR_POS0 +
@@ -789,6 +795,15 @@ Setup fields per LFO (one row each):
 - P (arrow up) (P): pause at the top of the wave, same units as Spd;
   0 = no pause.
 - P (arrow down) (P): pause at the bottom of the wave; 0 = no pause.
+
+P boxes: each value marked (P) has a P (proportional) box. When it is
+ticked, the value is multiplied by the LFA or LFB Prop. percentage set in
+[GEN](#gen) (VAR_PROP_LFA / VAR_PROP_LFB, standard 100) and divided by
+100. At 50 % a ticked Ampl swings half as far; at 200 % a ticked pause
+lasts twice as long. An unticked value is used as entered, and at 100 %
+ticking makes no difference. Known bug: for Spd the percentage is rounded
+down to a whole multiple of 100 first, so 100-199 % act as 100 % and
+anything below 100 % stops the LFO.
 
 Signal patch rows (columns Signal 0-8). Clicking a cell opens a popup to
 choose LFO 1-12 or "0 - Aus - 0" (off). Several LFOs in a row are added:
@@ -842,7 +857,10 @@ Setup fields (one row per signal, 4-digit values with P boxes):
 - Ebenen-Drehung Winkel in °, XZ: elevation in degrees, raises or lowers
   the point against the horizontal XZ plane.
 - Achsen-Drehung X and Z, Ebenen-Drehung XY and YZ: not used.
-- P boxes: scale the value by VAR_PROP_SPG (percent).
+- P boxes: when ticked, the angle is multiplied by the SPG Prop.
+  percentage set in [GEN](#gen) (VAR_PROP_SPG, standard 100) and divided
+  by 100; unticked, it is used as entered. Only the Y and XZ boxes have
+  an effect.
 - SPG-Nr, -, +, Standard, Store, Recall, OK, Abbruch, Hilfe: as in all
   setup windows. Standard (setup 0) is all zero (no rotation).
 
@@ -862,7 +880,10 @@ Setup fields (one row per signal):
 
 - X, Y, Z: offset added to the coordinate (4 digits). The result is
   clipped to the room limits.
-- P boxes: scale the offset by VAR_PROP_SPO (percent).
+- P boxes: when ticked, the offset is multiplied by the SPO Prop.
+  percentage set in [GEN](#gen) (VAR_PROP_SPO, standard 100) and divided
+  by 100; unticked, it is used as entered. At 50 % a ticked offset of 20
+  shifts by 10.
 - Lernen (learn): not used.
 - SPO-Nr, -, +, Standard, Store, Recall, OK, Abbruch, Hilfe: as in all
   setup windows. Standard (setup 0) is all zero (no shift).
