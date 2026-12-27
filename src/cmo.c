@@ -1281,6 +1281,7 @@ PRIVATE	RTMCLASSP create (VOID)
 	LIST_P		list;
 	SHORT			refNum;
 	
+	if (instance_count >= max_instances) return NULL;
 	daktstatus("Initialisierung CMO", "Start");
 	module = create_module (module_name, instance_count);
 	
@@ -1291,8 +1292,8 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->icon_position 	= ICMO;
 		module->icon_number		= ICMO;	/* Soll bei Init vergeben werden */
 		module->menu_title		= MOUTPUTS;
-		module->menu_position	= MCMO;
-		module->menu_item			= MCMO;	/* Soll bei Init vergeben werden */
+		module->menu_position	= instance_count ? MCMO2 : MCMO;
+		module->menu_item			= module->menu_position;
 		module->multiple			= FALSE;
 		
 		module->crt					= crt_mod;
@@ -1479,6 +1480,7 @@ for (i = 0; i < NUM_OBS; i++)
 	undo_flags (cmo_setup, CMOMASTERLEVEL, EDITABLE);
 
 	menu_enable(menu, MCMO, TRUE);
+	menu_enable(menu, MCMO2, TRUE);
 
 	return (TRUE);
 } /* init_rsc */

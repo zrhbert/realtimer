@@ -52,6 +52,7 @@
 #define MITT     77  /* STRING in Baum MENU */
 #define MCMO     79  /* STRING in Baum MENU */
 #define MKOO     80  /* STRING in Baum MENU */
+#define MCMO2    81  /* STRING in Baum MENU */
 #define MA3D     82  /* STRING in Baum MENU */
 #define MBRI     83  /* STRING in Baum MENU */
 #define MEFF     85  /* STRING in Baum MENU */

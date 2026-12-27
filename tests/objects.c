@@ -50,6 +50,8 @@ static RTMCLASS module;
 static WINDOW window;
 static int observing, grouped_regions, fail_allocation;
 static int draws[7], regions[7], region_widths[7];
+static int parent_value;
+static char parent_text[3][16];
 static int alert_choice, setup_alerts;
 static char action_text[16] = "1";
 static char setup_alert_text[128];
@@ -136,6 +138,16 @@ VOID test_setup_get_border (WINDOWP target, WORD object, RECT *border)
 		}
 		border->y = 0;
 		border->w = border->h = 1;
+		if (grouped_regions == 3)
+		{
+			border->x = border->y = 0;
+			border->w = 20; border->h = 10;
+			if (object == 2) { border->x = 2; border->y = 2; border->w = 3; border->h = 2; }
+			if (object == 3) { border->x = 8; border->y = 2; border->w = 3; border->h = 2; }
+			if (object == 4) { border->x = 3; border->y = 5; border->w = 2; border->h = 2; }
+			if (object == 5) { border->x = 12; border->y = 3; border->w = 4; border->h = 2; }
+			if (object == 6) { border->x = 30; border->w = border->h = 2; }
+		}
 	}
 	else
 		get_border (target, object, border);
@@ -178,6 +190,15 @@ static int draw_count (VOID)
 	int i, count = 0;
 	for (i = 0; i < 7; i++) count += draws[i] + regions[i];
 	return count;
+}
+
+static VOID setup_parent_fields (RTMCLASSP target)
+{
+	sprintf (parent_text[0], "%d", parent_value);
+	sprintf (parent_text[1], "%d", parent_value);
+	sprintf (parent_text[2], "label %d", parent_value);
+	tree[4].ob_state = parent_value ? SELECTED : NORMAL;
+	tree[6].ob_state = parent_value ? SELECTED : NORMAL;
 }
 
 int test_objects (FILE *out)
@@ -352,6 +373,34 @@ int test_objects (FILE *out)
 		failures++;
 	}
 	module.window = &window;
+	setup_dialog_free (&window);
+	memset (tree, 0, sizeof (tree));
+	memset (fields, 0, sizeof (fields));
+	tree[0].ob_type = G_BOX; tree[0].ob_head = 1; tree[0].ob_tail = 6;
+	tree[1].ob_type = G_BOX; tree[1].ob_next = 6; tree[1].ob_head = 2; tree[1].ob_tail = 5;
+	tree[2].ob_type = G_FTEXT; tree[2].ob_next = 3; tree[2].ob_spec.tedinfo = &fields[0];
+	tree[3].ob_type = G_FTEXT; tree[3].ob_next = 4; tree[3].ob_spec.tedinfo = &fields[1];
+	tree[4].ob_type = G_USERDEF; tree[4].ob_next = 5;
+	tree[5].ob_type = G_BOXTEXT; tree[5].ob_next = 1; tree[5].ob_spec.tedinfo = &fields[2];
+	tree[6].ob_type = G_USERDEF; tree[6].ob_flags = LASTOB;
+	fields[0].te_ptext = parent_text[0]; fields[0].te_ptmplt = "___"; fields[0].te_pvalid = "999"; fields[0].te_txtlen = sizeof (parent_text[0]);
+	fields[1].te_ptext = parent_text[1]; fields[1].te_ptmplt = "___"; fields[1].te_pvalid = "999"; fields[1].te_txtlen = sizeof (parent_text[1]);
+	fields[2].te_ptext = parent_text[2]; fields[2].te_txtlen = sizeof (parent_text[2]);
+	module.set_dbox = setup_parent_fields;
+	parent_value = 0;
+	setup_parent_fields (&module);
+	grouped_regions = 3;
+	clear_draws ();
+	parent_value = 1;
+	update_setup_dialog_at (&module, &window);
+	if (regions[0] != 1 || region_widths[0] != 20 || draws[4] || draws[6] != 1 || draw_count () != 2)
+	{ fputs ("FAIL setup parent redraws repeated or covered child redraws\n", out); failures++; }
+	clear_draws ();
+	update_setup_dialog_at (&module, &window);
+	if (draw_count ())
+	{ fputs ("FAIL unchanged setup parent was redrawn again\n", out); failures++; }
+	grouped_regions = FALSE;
+	setup_dialog_free (&window);
 	observing = FALSE;
 	return failures;
 }

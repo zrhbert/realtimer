@@ -367,6 +367,31 @@ PRIVATE BOOL merge_setup_areas (RECT *area, CONST RECT *other)
 	return FALSE;
 }
 
+PRIVATE BOOL setup_area_contains (CONST RECT *outer, CONST RECT *inner)
+{
+	return (LONG)inner->x >= outer->x && (LONG)inner->y >= outer->y &&
+	       (LONG)inner->x + inner->w <= (LONG)outer->x + outer->w &&
+	       (LONG)inner->y + inner->h <= (LONG)outer->y + outer->h;
+}
+
+PRIVATE VOID add_setup_region (DIALOG_SNAPSHOT *snapshot, WORD object, RECT *area)
+{
+	WORD i;
+	for (i = 0; i < object; i++)
+		if (snapshot[i].redraw == DIALOG_REGION)
+		{
+			if (setup_area_contains (&snapshot[i].area, area)) return;
+			if (setup_area_contains (area, &snapshot[i].area) ||
+			    merge_setup_areas (area, &snapshot[i].area))
+			{
+				snapshot[i].redraw = DIALOG_UNCHANGED;
+				i = NIL;
+			}
+		}
+	snapshot[object].area = *area;
+	snapshot[object].redraw = DIALOG_REGION;
+}
+
 PRIVATE VOID update_setup_dialog_at (RTMCLASSP module, WINDOWP window)
 {
 	OBJECT *tree = window ? window->object : NULL;
@@ -459,8 +484,7 @@ PRIVATE VOID update_setup_dialog_at (RTMCLASSP module, WINDOWP window)
 			{
 				WORD parent = field_draw_parent (tree, i);
 				get_border (window, parent, &area);
-				snapshot[i].area = area;
-				snapshot[i].redraw = DIALOG_REGION;
+				add_setup_region (snapshot, i, &area);
 			}
 			else if (OB_TYPE (tree, i) == G_ICON || OB_TYPE (tree, i) == G_CICON ||
 			    OB_TYPE (tree, i) == G_IMAGE || OB_TYPE (tree, i) == G_STRING ||
@@ -471,15 +495,7 @@ PRIVATE VOID update_setup_dialog_at (RTMCLASSP module, WINDOWP window)
 			             !(snapshot[i].ted.te_color & 0x80))))
 			{
 				get_border (window, i, &area);
-				for (j = 0; j < i; j++)
-					if (snapshot[j].redraw == DIALOG_REGION &&
-					    merge_setup_areas (&area, &snapshot[j].area))
-					{
-						snapshot[j].redraw = DIALOG_UNCHANGED;
-						j = NIL;
-					}
-				snapshot[i].area = area;
-				snapshot[i].redraw = DIALOG_REGION;
+				add_setup_region (snapshot, i, &area);
 			}
 			else
 				snapshot[i].redraw = DIALOG_DIRECT;
@@ -490,7 +506,14 @@ PRIVATE VOID update_setup_dialog_at (RTMCLASSP module, WINDOWP window)
 	{
 		for (i = 0; i <= last; i++)
 			if (snapshot[i].redraw == DIALOG_DIRECT)
-				draw_object (window, i);
+			{
+				get_border (window, i, &area);
+				for (j = 0; j <= last; j++)
+					if (snapshot[j].redraw == DIALOG_REGION &&
+					    setup_area_contains (&snapshot[j].area, &area))
+						break;
+				if (j > last) draw_object (window, i);
+			}
 		for (i = 0; i <= last; i++)
 			if (snapshot[i].redraw == DIALOG_REGION)
 				redraw_window (window, &snapshot[i].area);

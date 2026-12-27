@@ -389,8 +389,10 @@ affect the 3D forms, not this fixed top view.
 
 ### CMO position overview
 
-Open **Output > CMO Cybermove Output** or the CMO desktop icon. Each window
-shows the 32 inputs of the selected system; use **Optionen > CM System 1/2**
+Open **Output > CMO 1 Cybermove Out** (Alt+Y) or **CMO 2 Cybermove Out**
+(Alt+J) to open or top that instance; CMO 2 is created on first use if needed.
+The CMO desktop icon still opens a closed instance or tops an open one.
+Each window shows the 32 inputs of the selected system; use **Optionen > CM System 1/2**
 to choose inputs 1-32 or 33-64. The first window defaults to System 1 and
 the second to System 2; each title identifies its current input range.
 The line below each cube shows volume; zero volume appears as a dot.
@@ -441,9 +443,10 @@ modes to exercise both high- and low-height bitmaps.
 
 ### Setup-dialog refresh
 
-Changing a setup redraws changed fields and combines adjacent dirty regions,
-while preserving the drawing order of overlapping borders and backgrounds.
-Changes to the object tree's layout fall back to a full redraw.
+Changing a setup redraws changed fields and combines adjacent dirty regions.
+Fields sharing an enclosing box repaint it once; covered child draws are
+skipped, preserving overlapping borders and backgrounds without repeated
+paints. Changes to the object tree's layout fall back to a full redraw.
 
 ### Module help
 

@@ -9,15 +9,20 @@
 #define gem_window_limit test_menu_gem_limit
 #define num_windows test_menu_num_windows
 #include "../src/menu.c"
+#include "../src/realtim5.rsh"
 
 static WINDOW window;
 static RTMCLASS module;
-static RTMCLASSP modules[1];
+static WINDOW second_window;
+static RTMCLASS second_module;
+static RTMCLASSP modules[2];
 static int help_calls, fallback_calls, alert_count;
 static BOOLEAN help_succeeds;
 static WORD window_count, cmo_count, module_opens, limit_alerts;
 static WORD window_limit = MAX_GEMWIND;
 static BOOLEAN limit_message_ok;
+static WORD created_second;
+static RTMCLASSP instance_target;
 
 WORD test_menu_gem_count (VOID) { return window_count; }
 WORD test_menu_gem_limit (VOID) { return window_limit; }
@@ -37,6 +42,16 @@ WORD test_menu_open_alert (BYTE *message)
 }
 
 static BOOLEAN module_open (WORD icon) { module_opens++; return TRUE; }
+
+static BOOLEAN open_instance (RTMCLASSP target) { instance_target = target; return TRUE; }
+
+static RTMCLASSP create_second (VOID)
+{
+	created_second++;
+	modules[1] = &second_module;
+	rtmtop = 2;
+	return &second_module;
+}
 
 WINDOWP test_menu_search_window (WORD class, WORD mode, WORD icon)
 {
@@ -79,6 +94,61 @@ static BOOLEAN fallback_help (WINDOWP target, WORD icon)
 {
 	fallback_calls++;
 	return FALSE;
+}
+
+static WORD test_cmo_menu (FILE *out)
+{
+	WORD failures = 0, title, item;
+	MKINFO key = {0};
+	OBJECT *tree = rs_trindex[MENU];
+	if (tree[78].ob_head != MCMO || tree[MCMO].ob_next != MCMO2 ||
+	    tree[MCMO2].ob_next != MKOO || tree[MKOO].ob_next != MA3D ||
+	    tree[78].ob_tail != MCOO || tree[MCMO].ob_y != 0 ||
+	    tree[MCMO2].ob_y != 1 || tree[MKOO].ob_y != 2 || tree[78].ob_height != 8)
+	{ fputs ("FAIL output menu links and geometry for separate CMO entries\n", out); failures++; }
+	undo_state (tree, MCMO, DISABLED);
+	undo_state (tree, MCMO2, DISABLED);
+	key.alt = TRUE; key.scan_code = 0x15; key.kreturn = 0x1500;
+	if (!is_menu_key (tree, &key, &title, &item) || title != MOUTPUTS || item != MCMO)
+	{ fputs ("FAIL Alt+Y routes to CMO 1\n", out); failures++; }
+	key.scan_code = 0x24; key.kreturn = 0x2400;
+	if (!is_menu_key (tree, &key, &title, &item) || title != MOUTPUTS || item != MCMO2)
+	{ fputs ("FAIL Alt+J routes to CMO 2\n", out); failures++; }
+
+	memset (&module, 0, sizeof (module));
+	memset (&second_module, 0, sizeof (second_module));
+	module.class_number = second_module.class_number = CLASS_CMO;
+	module.menu_item = MCMO; second_module.menu_item = MCMO2;
+	module.window = &window; second_module.window = &second_window;
+	module.open = second_module.open = module_open;
+	module.open_instance = second_module.open_instance = open_instance;
+	module.create = create_second;
+	modules[0] = &module; modules[1] = NULL; rtmtop = 1;
+	window.opened = 1; second_window.opened = 0;
+	window_count = MAX_GEMWIND; window_limit = MAX_GEMWIND;
+	limit_alerts = created_second = 0; instance_target = NULL;
+	hndl_menu (NULL, MOUTPUTS, MCMO);
+	if (limit_alerts || instance_target != &module)
+	{ fputs ("FAIL CMO 1 menu did not top its own open window\n", out); failures++; }
+	instance_target = NULL;
+	hndl_menu (NULL, MOUTPUTS, MCMO2);
+	if (limit_alerts != 1 || created_second || instance_target)
+	{ fputs ("FAIL CMO 2 menu created a window at the GEM limit\n", out); failures++; }
+	window_count = MAX_GEMWIND - 1; limit_alerts = 0;
+	hndl_menu (NULL, MOUTPUTS, MCMO2);
+	if (limit_alerts || created_second != 1 || rtmtop != 2 || instance_target != &second_module)
+	{ fputs ("FAIL CMO 2 menu did not create and open the second instance\n", out); failures++; }
+	second_window.opened = 1;
+	instance_target = NULL;
+	hndl_menu (NULL, MOUTPUTS, MCMO);
+	if (instance_target != &module || created_second != 1)
+	{ fputs ("FAIL CMO 1 menu selected CMO 2 after it was created\n", out); failures++; }
+	instance_target = NULL;
+	hndl_menu (NULL, MOUTPUTS, MCMO2);
+	if (instance_target != &second_module || created_second != 1)
+	{ fputs ("FAIL CMO 2 menu did not select its own instance\n", out); failures++; }
+	rtmtop = 1;
+	return failures;
 }
 
 int test_menu (FILE *out)
@@ -212,5 +282,6 @@ int test_menu (FILE *out)
 		failures++;
 	}
 	window_limit = MAX_GEMWIND;
+	failures += test_cmo_menu (out);
 	return failures;
 }

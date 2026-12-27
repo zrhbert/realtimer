@@ -2593,15 +2593,15 @@ static OBJECT rs_object[] =
         87, MCMO    , MCOO    , G_BOX     ,   /* Object 78  */
   NONE, NORMAL, (LONG)0x00FF1000L,
   0x0036, 0x0000, 0x001B, 0x0008,
-  MKOO    ,       -1,       -1, G_STRING  ,   /* Object 79 MCMO */
-  NONE, DISABLED, (LONG)"  CMO Cybermove Output  \007Y ",
+  MCMO2   ,       -1,       -1, G_STRING  ,   /* Object 79 MCMO */
+  NONE, DISABLED, (LONG)"  CMO 1 Cybermove Out   \007Y ",
   0x0000, 0x0000, 0x001B, 0x0001,
-        81,       -1,       -1, G_STRING  ,   /* Object 80 MKOO */
+  MA3D    ,       -1,       -1, G_STRING  ,   /* Object 80 MKOO */
   NONE, DISABLED, (LONG)"  KOO Koordinaten       \007K ",
-  0x0000, 0x0001, 0x001B, 0x0001,
-  MA3D    ,       -1,       -1, G_STRING  ,   /* Object 81  */
-  NONE, DISABLED, (LONG)"---------------------------",
   0x0000, 0x0002, 0x001B, 0x0001,
+  MKOO    ,       -1,       -1, G_STRING  ,   /* Object 81 MCMO2 */
+  NONE, DISABLED, (LONG)"  CMO 2 Cybermove Out   \007J ",
+  0x0000, 0x0001, 0x001B, 0x0001,
   MBRI    ,       -1,       -1, G_STRING  ,   /* Object 82 MA3D */
   NONE, DISABLED, (LONG)"  A3D 3-D Anzeige       \0073 ",
   0x0000, 0x0003, 0x001B, 0x0001,

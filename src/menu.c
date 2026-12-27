@@ -109,13 +109,27 @@ LOCAL VOID    mselfont       _((VOID));
 LOCAL BOOLEAN load_fonts     _((WORD vdi_handle));
 LOCAL VOID    unload_fonts   _((WORD vdi_handle));
 
-PRIVATE BOOLEAN module_needs_window (RTMCLASSP module)
+PRIVATE BOOLEAN module_needs_window (RTMCLASSP module, WORD item)
 {
 	if (module->class_number == CLASS_A3D || module->class_number == CLASS_EFF)
 		return TRUE;
 	if (module->class_number == CLASS_CMO)
+	{
+		if (item == MCMO2 && module->menu_item == MCMO) return TRUE;
+		if (item == MCMO || item == MCMO2)
+			return !module->window || module->window->opened == 0;
 		return num_windows (CLASS_CMO, SRCH_OPENED, NULL) < 2;
+	}
 	return !module->window || module->window->opened == 0;
+}
+
+PRIVATE BOOLEAN cmo_second_menu_exists (VOID)
+{
+	WORD i;
+	for (i = 0; i < rtmtop; i++)
+		if (rtmmodules[i] && rtmmodules[i]->class_number == CLASS_CMO &&
+		    rtmmodules[i]->menu_item == MCMO2) return TRUE;
+	return FALSE;
 }
 
 /*****************************************************************************/
@@ -876,19 +890,31 @@ GLOBAL VOID hndl_menu (WINDOWP window, WORD title, WORD item)
 				*/
 				break;
 			default:
-				if ((rtmmodule->menu_item == item))	/* Menüpunkt identisch? */
+				if (rtmmodule->menu_item == item ||
+				    (item == MCMO2 && rtmmodule->class_number == CLASS_CMO &&
+				     rtmmodule->menu_item == MCMO && !cmo_second_menu_exists ()))
 				{
 					if (rtmmodule->open)
 					{
 						WORD limit = gem_window_limit ();
-						if (gem_window_count () >= limit && module_needs_window (rtmmodule))
+						if (gem_window_count () >= limit && module_needs_window (rtmmodule, item))
 						{
 							LONGSTR message;
 							sprintf (message, "[1][Es sind bereits %d GEM-Fenster|ge\224ffnet. Bitte schlie\236en Sie ein Fenster,|bevor Sie ein weiteres \224ffnen.][OK][1|1|0|0][]", limit);
 							open_alert (message);
 						}
 						else
-							(rtmmodule->open) (rtmmodule->icon_position);
+						{
+							if (item == MCMO2 && rtmmodule->menu_item == MCMO)
+								rtmmodule = rtmmodule->create ? rtmmodule->create () : NULL;
+							if (rtmmodule)
+							{
+								if ((item == MCMO || item == MCMO2) && rtmmodule->open_instance)
+									rtmmodule->open_instance (rtmmodule);
+								else
+									rtmmodule->open (rtmmodule->icon_position);
+							}
+						}
 					}
 					ok = TRUE;	/* Passendes Modul gefunden */
 				} /* if */
