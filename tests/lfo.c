@@ -58,6 +58,29 @@ int test_lfo (FILE *out)
 {
 	MSG_SET_VAR msg;
 	int failures = 0, i;
+	{
+		LFOQUELLE source = {0};
+		STATQSINGLE oscillator = {0};
+		modules[0].status = &states[0];
+		states[0].pause = states[0].umkehr = FALSE;
+		source.prop_speed = TRUE; source.phase = 0;
+		oscillator.an = TRUE; oscillator.speed_koeff = 100; oscillator.step = 4;
+		position_lfo (&modules[0], &source, &oscillator, 50);
+		if (oscillator.position != 2 || oscillator.step_cumul != 2)
+		{ fputs ("FAIL LFO 50 percent speed must advance at half speed\n", out); failures++; }
+		position_lfo (&modules[0], &source, &oscillator, 150);
+		if (oscillator.position != 8 || oscillator.step_cumul != 8)
+		{ fputs ("FAIL LFO proportional speed must retain fractional percentages\n", out); failures++; }
+		oscillator.step_cumul = 0; oscillator.step = 1;
+		position_lfo (&modules[0], &source, &oscillator, 50);
+		position_lfo (&modules[0], &source, &oscillator, 50);
+		if (oscillator.step_cumul != 1 || oscillator.position != 1)
+		{ fputs ("FAIL LFO fractional speed must accumulate across ticks\n", out); failures++; }
+		source.prop_speed = FALSE; oscillator.step_cumul = 0;
+		position_lfo (&modules[0], &source, &oscillator, 50);
+		if (oscillator.step_cumul != 1)
+		{ fputs ("FAIL LFO unticked speed P box must ignore proportion\n", out); failures++; }
+	}
 
 	for (i = 0; i < 2; i++)
 	{

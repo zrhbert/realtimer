@@ -82,6 +82,17 @@ PUF setup file; VAR_SET_PUF selects the active one. The + and - keys in
 the PUF window double or halve the event width (1-16) and write it into
 the active setup.
 
+Datei > Puffer laden..., Puffer speichern and Puffer speichern als...
+load or save the recorded timeline separately from the PUF setups (*.PFB).
+Save writes to the selected file and updates the automatic snapshot in
+INFOS\PUF.PFB; the next start restores it. Quit asks whether to save,
+discard or cancel when the buffer changed. Loading over unsaved changes asks
+the same question. The file keeps the 125 ms grid, X/Y/Z, signal volume,
+tracks and general volume for signals 0-8; a file larger than available
+memory is rejected without replacing the current buffer. PFB1 stores the
+grid and count in a 16-byte header, followed by six big-endian 16-bit words
+per signal and event (X, Y, Z, volume, track, general volume).
+
 Setup fields:
 
 - PUF-Nr, - and +: number of the setup being edited (0-19). An asterisk

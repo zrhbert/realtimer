@@ -110,7 +110,7 @@ enum {LFO_STOP, LFO_SINUS, LFO_SQUARE, LFO_TRIANGLE, LFO_SAWUP,
 		LFO_SAWDOWN, LFO_RANDOM, LFO_VAR};	/* Quellen der LFO-Bewegung */
 
 /* Geschwindigkeits->Winkel Umrechnung */
-#define Stepwinkel(speed)	speed == 0 ? 0 : 2 * (QUANT * 360) / (speed * 10)
+#define Stepwinkel(speed)	(speed == 0 ? 0 : 2.0 * (QUANT * 360) / ((LONG)speed * 10))
 /****** TYPES ****************************************************************/
 typedef	struct	lfoquelle
 {
@@ -673,7 +673,8 @@ PRIVATE WORD position_lfo (RTMCLASSP module, LFOQUELLE *quelle, STATQSINGLE *sta
 	/* Positionieren der LFO Quellen durch zeitlichen Ablauf */
 	STATUS 	*status	= module->status;
 	DOUBLE	*position = &stat_qs->position;
-	WORD	step, phase;	/* Zwischenwerte evtl. incl. Proport */
+	DOUBLE	step;
+	WORD	phase;
 	
 	if (status->pause)
 	{
@@ -682,7 +683,7 @@ PRIVATE WORD position_lfo (RTMCLASSP module, LFOQUELLE *quelle, STATQSINGLE *sta
 	else
 	{
 		/* Schrittweite (Speed) und allgemeine MTR-Beschleunigung ber. */
-		step = stat_qs->step * stat_qs->speed_koeff / 100;
+		step = stat_qs->step * stat_qs->speed_koeff / 100.0;
 
 		/* Wenn Umkerungs-Flag an, Drehrichtung umdrehen */
 		if (status->umkehr)
@@ -691,7 +692,7 @@ PRIVATE WORD position_lfo (RTMCLASSP module, LFOQUELLE *quelle, STATQSINGLE *sta
 	
 	/* Evtl. Proport-Faktor berücksichtigen */
 	if (quelle->prop_speed)
-			step *= proport / 100;
+		step = step * proport / 100.0;
 	
 	/* Phase aus Setup  berücksichtigen */
 	if (quelle->prop_phase)

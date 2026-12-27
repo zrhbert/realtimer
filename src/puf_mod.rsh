@@ -209,7 +209,7 @@ static OBJECT rs_object[] =
   NONE, NORMAL, (LONG)" Befehle",
   0x0006, 0x0000, 0x0009, 0x0301,
   MPUFCOMM,       -1,       -1, G_TITLE   ,   /* Object 5 MPUFANZEIGEN */
-  NONE, DISABLED, (LONG)" Anzeige",
+  NONE, NORMAL, (LONG)" Datei",
   0x000F, 0x0000, 0x0009, 0x0301,
          2,       -1,       -1, G_TITLE   ,   /* Object 6 MPUFCOMM */
   NONE, DISABLED, (LONG)" \232bertragung",
@@ -235,14 +235,14 @@ static OBJECT rs_object[] =
         11,       -1,       -1, G_STRING  ,   /* Object 13 MPUFDELETEALL */
   NONE, NORMAL, (LONG)"  L\224schen Alles        \007DEL ",
   0x0000, 0x0001, 0x001C, 0x0001,
-        17,       15,       16, G_BOX     ,   /* Object 14  */
+        17, MPUFLOAD, MPUFSAVEAS, G_BOX     ,   /* Object 14  */
   NONE, NORMAL, (LONG)0x00FF1000L,
-  0x0011, 0x0000, 0x0016, 0x0002,
-        16,       -1,       -1, G_STRING  ,   /* Object 15  */
-  NONE, DISABLED, (LONG)"  .. nach Signalen    ",
+  0x0011, 0x0000, 0x0016, 0x0003,
+  MPUFSAVE,       -1,       -1, G_STRING  ,   /* Object 15 MPUFLOAD */
+  NONE, NORMAL, (LONG)"  Puffer laden...    ",
   0x0000, 0x0000, 0x0016, 0x0001,
-        14,       -1,       -1, G_STRING  ,   /* Object 16  */
-  NONE, DISABLED, (LONG)"  .. nach Koordinaten ",
+  MPUFSAVEAS,       -1,       -1, G_STRING  ,   /* Object 16 MPUFSAVE */
+  NONE, NORMAL, (LONG)"  Puffer speichern   ",
   0x0000, 0x0001, 0x0016, 0x0001,
          8, MPUFCOMMBIG, MPUFCOMMBIG, G_BOX     ,   /* Object 17  */
   NONE, NORMAL, (LONG)0x00FF1000L,
@@ -250,9 +250,9 @@ static OBJECT rs_object[] =
         17,       -1,       -1, G_STRING  ,   /* Object 18 MPUFCOMMBIG */
   NONE, DISABLED, (LONG)"  ... in BIG ",
   0x0000, 0x0000, 0x000D, 0x0001,
-         8, MPUFSETUPS, MPUFSETUPS, G_BOX     ,   /* Object 19  */
-  NONE, NORMAL, (LONG)0x00FF1000L,
-  0x0027, 0x0000, 0x000D, 0x0001,
+        14,       -1,       -1, G_STRING  ,   /* Object 19 MPUFSAVEAS */
+  NONE, NORMAL, (LONG)"  Puffer speichern als",
+  0x0000, 0x0002, 0x0016, 0x0001,
   MPUFINFOANZEIG,       -1,       -1, G_STRING  ,   /* Object 20 MPUFSETUPS */
   LASTOB, NORMAL, (LONG)"  Setups  \007S ",
   0x0000, 0x0000, 0x0016, 0x0001,

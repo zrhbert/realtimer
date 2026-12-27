@@ -75,6 +75,7 @@ V 1.00, 17.04.93
 #include "windows.h"
 #include "xrsrc.h"
 #include "time.h"
+#include <errno.h>
 
 #include "realtim5.h"
 #include "puf_mod.h"
@@ -187,6 +188,8 @@ typedef	struct status
 	KOOR_ALL timeline_render_values;
 	LONG	timeline_record_pos;
 	BOOLEAN	timeline_record_valid;
+	BOOLEAN	buffer_ready, buffer_dirty;
+	STR128	buffer_file;
 	WORD tempo;
 	ULONG play_generation;
 	DISPOBJP	timeline_cube;
@@ -315,6 +318,254 @@ PRIVATE PUFEVP PrevEvent (PUFEVP event);
 
 PRIVATE BOOLEAN init_rsc			_((VOID));
 PRIVATE BOOLEAN term_rsc			_((VOID));
+
+enum { PUF_BUFFER_OK, PUF_BUFFER_MISSING, PUF_BUFFER_IO, PUF_BUFFER_FORMAT, PUF_BUFFER_CAPACITY };
+#define PUF_BUFFER_HEADER 16
+#define PUF_BUFFER_RECORD (MAXSIGNALS * 12)
+
+PRIVATE BOOLEAN buffer_auto_filename (STR128 filename)
+{
+	if (strlen (info_path) + sizeof ("PUF.PFB") > sizeof (STR128)) return FALSE;
+	sprintf (filename, "%sPUF.PFB", info_path);
+	return TRUE;
+}
+
+PRIVATE VOID buffer_put16 (UBYTE *data, WORD value)
+{
+	data[0] = (UBYTE)((UWORD)value >> 8); data[1] = (UBYTE)value;
+}
+
+PRIVATE VOID buffer_put32 (UBYTE *data, LONG value)
+{
+	buffer_put16 (data, (WORD)((ULONG)value >> 16));
+	buffer_put16 (data + 2, (WORD)value);
+}
+
+PRIVATE WORD buffer_get16 (CONST UBYTE *data)
+{
+	return (WORD)((UWORD)data[0] << 8 | data[1]);
+}
+
+PRIVATE LONG buffer_get32 (CONST UBYTE *data)
+{
+	return (LONG)(((ULONG)(UWORD)buffer_get16 (data) << 16) | (UWORD)buffer_get16 (data + 2));
+}
+
+PRIVATE BOOLEAN buffer_event_empty (STAT_P status, LONG index)
+{
+	WORD signal;
+	for (signal = 0; signal < MAXSIGNALS; signal++)
+	{
+		KOOR_SINGLE *value = &status->koors_p[index].koor[signal];
+		if (value->koor.x || value->koor.y || value->koor.z || value->volume ||
+		    status->tracks_p[index].track[signal] || status->vols_p[index].volume[signal])
+			return FALSE;
+	}
+	return TRUE;
+}
+
+PRIVATE LONG buffer_count (STAT_P status)
+{
+	LONG index = status->max_events;
+	while (index > 0 && buffer_event_empty (status, index)) index--;
+	return index;
+}
+
+PRIVATE VOID buffer_encode (STAT_P status, LONG index, UBYTE *data)
+{
+	WORD signal;
+	for (signal = 0; signal < MAXSIGNALS; signal++, data += 12)
+	{
+		KOOR_SINGLE *value = &status->koors_p[index].koor[signal];
+		buffer_put16 (data, value->koor.x);
+		buffer_put16 (data + 2, value->koor.y);
+		buffer_put16 (data + 4, value->koor.z);
+		buffer_put16 (data + 6, value->volume);
+		buffer_put16 (data + 8, status->tracks_p[index].track[signal]);
+		buffer_put16 (data + 10, status->vols_p[index].volume[signal]);
+	}
+}
+
+PRIVATE VOID buffer_decode (STAT_P status, LONG index, CONST UBYTE *data)
+{
+	WORD signal;
+	for (signal = 0; signal < MAXSIGNALS; signal++, data += 12)
+	{
+		KOOR_SINGLE *value = &status->koors_p[index].koor[signal];
+		value->koor.x = (BYTE)buffer_get16 (data);
+		value->koor.y = (BYTE)buffer_get16 (data + 2);
+		value->koor.z = (BYTE)buffer_get16 (data + 4);
+		value->volume = (UBYTE)buffer_get16 (data + 6);
+		status->tracks_p[index].track[signal] = buffer_get16 (data + 8);
+		status->vols_p[index].volume[signal] = buffer_get16 (data + 10);
+	}
+}
+
+PRIVATE WORD buffer_write (STAT_P status, CONST CHAR *filename)
+{
+	STR128 temporary;
+	UBYTE header[PUF_BUFFER_HEADER] = {'P','F','B','1'}, record[PUF_BUFFER_RECORD];
+	LONG index, count;
+	FILE *file;
+	BOOLEAN ok = TRUE;
+	if (!status->koors_p || !status->tracks_p || !status->vols_p) return PUF_BUFFER_IO;
+	if (!file_sibling (filename, temporary, sizeof (temporary), ".TMP")) return PUF_BUFFER_IO;
+	file = fopen (temporary, "wb");
+	if (!file) return PUF_BUFFER_IO;
+	count = buffer_count (status);
+	buffer_put32 (header + 4, QUANT);
+	buffer_put32 (header + 8, count);
+	buffer_put16 (header + 12, MAXSIGNALS);
+	if (fwrite (header, 1, sizeof (header), file) != sizeof (header)) ok = FALSE;
+	for (index = 1; ok && index <= count; index++)
+	{
+		buffer_encode (status, index, record);
+		if (fwrite (record, 1, sizeof (record), file) != sizeof (record)) ok = FALSE;
+	}
+	if (fclose (file) != 0) ok = FALSE;
+	if (ok) ok = replace_file (filename, temporary);
+	if (!ok) remove (temporary);
+	return ok ? PUF_BUFFER_OK : PUF_BUFFER_IO;
+}
+
+PRIVATE WORD buffer_read (STAT_P status, CONST CHAR *filename, LONG *count)
+{
+	UBYTE header[PUF_BUFFER_HEADER], record[PUF_BUFFER_RECORD];
+	LONG index, length;
+	FILE *file;
+	WORD result = PUF_BUFFER_OK;
+	*count = 0;
+	if (!status->koors_p || !status->tracks_p || !status->vols_p) return PUF_BUFFER_IO;
+	file = fopen (filename, "rb");
+	if (!file) return errno == ENOENT ? PUF_BUFFER_MISSING : PUF_BUFFER_IO;
+	if (fread (header, 1, sizeof (header), file) != sizeof (header))
+		{ result = ferror (file) ? PUF_BUFFER_IO : PUF_BUFFER_FORMAT; goto done; }
+	if (memcmp (header, "PFB1", 4) || buffer_get32 (header + 4) != QUANT ||
+	    buffer_get16 (header + 12) != MAXSIGNALS || buffer_get16 (header + 14) != 0)
+		{ result = PUF_BUFFER_FORMAT; goto done; }
+	length = buffer_get32 (header + 8);
+	*count = length;
+	if (length < 0 || length > 3600L * 1000L / QUANT)
+		{ result = PUF_BUFFER_FORMAT; goto done; }
+	if (length > (LONG)status->max_events) { result = PUF_BUFFER_CAPACITY; goto done; }
+	for (index = 1; index <= length; index++)
+		if (fread (record, 1, sizeof (record), file) != sizeof (record))
+			{ result = ferror (file) ? PUF_BUFFER_IO : PUF_BUFFER_FORMAT; goto done; }
+	if (fgetc (file) != EOF) { result = PUF_BUFFER_FORMAT; goto done; }
+	if (ferror (file) || fseek (file, PUF_BUFFER_HEADER, SEEK_SET) != 0)
+		{ result = PUF_BUFFER_IO; goto done; }
+	for (index = 1; index <= (LONG)status->max_events; index++)
+	{
+		if (index <= length)
+		{
+			if (fread (record, 1, sizeof (record), file) != sizeof (record))
+				{ result = PUF_BUFFER_IO; goto done; }
+			buffer_decode (status, index, record);
+		}
+		else
+		{
+			mem_set (&status->koors_p[index], 0, sizeof (KOOR_ALL));
+			mem_set (&status->tracks_p[index], 0, sizeof (TRACK_ALL));
+			mem_set (&status->vols_p[index], 0, sizeof (VOL_ALL));
+		}
+	}
+	status->timeline_record_valid = FALSE;
+	status->timeline_last_valid = FALSE;
+	status->timeline_render_locked = FALSE;
+	status->timeline_selected = FALSE;
+	status->new = TRUE;
+done:
+	if (fclose (file) != 0 && result == PUF_BUFFER_OK) result = PUF_BUFFER_IO;
+	return result;
+}
+
+PRIVATE VOID buffer_error (WORD result, LONG count, LONG capacity)
+{
+	LONGSTR message;
+	if (result == PUF_BUFFER_CAPACITY)
+		sprintf (message, "[1][PUF: Buffer file has %ld events;|only %ld fit in memory.][OK]", count, capacity);
+	else if (result == PUF_BUFFER_FORMAT)
+		strcpy (message, "[1][PUF: Invalid or unsupported buffer file.][OK]");
+	else
+		strcpy (message, "[1][PUF: Buffer file could not be read or written.][OK]");
+	open_alert (message);
+}
+
+PRIVATE BOOLEAN buffer_auto_save (STAT_P status)
+{
+	STR128 filename;
+	WORD result;
+	if (!buffer_auto_filename (filename)) { buffer_error (PUF_BUFFER_IO, 0, 0); return FALSE; }
+	result = buffer_write (status, filename);
+	if (result != PUF_BUFFER_OK) { buffer_error (result, 0, 0); return FALSE; }
+	return TRUE;
+}
+
+PRIVATE BOOLEAN buffer_save (STAT_P status, CONST CHAR *filename)
+{
+	STR128 automatic;
+	WORD result = buffer_write (status, filename);
+	if (result != PUF_BUFFER_OK) { buffer_error (result, 0, 0); return FALSE; }
+	if (!buffer_auto_filename (automatic)) { buffer_error (PUF_BUFFER_IO, 0, 0); return FALSE; }
+	if (strcmp (filename, automatic) != 0 && !buffer_auto_save (status)) return FALSE;
+	strcpy (status->buffer_file, filename);
+	status->buffer_dirty = FALSE;
+	return TRUE;
+}
+
+PRIVATE BOOLEAN buffer_confirm (STAT_P status)
+{
+	WORD choice;
+	if (!status->buffer_dirty) return TRUE;
+	choice = open_alert ("[2][PUF: Buffer has unsaved changes.|Save, discard or cancel?][Save|Discard|Cancel][0|1|3|0][]");
+	if (choice == 1)
+	{
+		if (status->buffer_file[0]) return buffer_save (status, status->buffer_file);
+		if (!buffer_auto_save (status)) return FALSE;
+		status->buffer_dirty = FALSE;
+		return TRUE;
+	}
+	if (choice == 2) { status->buffer_dirty = FALSE; return TRUE; }
+	return FALSE;
+}
+
+PRIVATE BOOLEAN buffer_select (STAT_P status, BOOLEAN save, STR128 filename)
+{
+	STR128 path;
+	STRING name = "PUF.PFB";
+	CHAR *dot, *base, *p;
+	if (status->buffer_file[0])
+		file_split (status->buffer_file, NULL, path, name, NULL);
+	else
+		strcpy (path, setup_path);
+	if (!select_file (name, path, "*.PFB", save ? "PUF-Puffer speichern" : "PUF-Puffer laden", filename))
+		return FALSE;
+	base = filename;
+	for (p = filename; *p; p++) if (*p == '\\' || *p == '/') base = p + 1;
+	dot = strrchr (base, '.');
+	if (save && !dot && strlen (filename) + 4 < sizeof (STR128)) strcat (filename, ".PFB");
+	return TRUE;
+}
+
+PRIVATE BOOLEAN buffer_load (STAT_P status, CONST CHAR *filename)
+{
+	STR128 automatic;
+	LONG count;
+	WORD result = buffer_read (status, filename, &count);
+	if (result != PUF_BUFFER_OK) { buffer_error (result, count, status->max_events); return FALSE; }
+	if (!buffer_auto_filename (automatic)) { buffer_error (PUF_BUFFER_IO, 0, 0); return FALSE; }
+	status->buffer_dirty = TRUE;
+	if (strcmp (filename, automatic) != 0 && !buffer_auto_save (status)) return FALSE;
+	strcpy (status->buffer_file, filename);
+	status->buffer_dirty = FALSE;
+	return TRUE;
+}
+
+GLOBAL BOOLEAN puf_quit_check (VOID)
+{
+	if (!puf_module || !puf_module->status || !puf_module->status->buffer_ready) return TRUE;
+	return buffer_confirm (puf_module->status);
+}
 
 /*****************************************************************************/
 
@@ -615,6 +866,13 @@ MSH_TASK_CALLBACK (play_task_puf, date, refNum, a1, a2, a3)
 			{
 				if (record && rec_an[signal] && ausgabe[signal])
 				{
+					KOOR_SINGLE *old = &ekoor[signal], *value = &koor[signal];
+					if ((rec_x[signal] && old->koor.x != value->koor.x) ||
+					    (rec_y[signal] && old->koor.y != value->koor.y) ||
+					    (rec_z[signal] && old->koor.z != value->koor.z) ||
+					    (rec_vol[signal] && old->volume != value->volume) ||
+					    etrack[signal] != track[signal])
+						status->buffer_dirty = TRUE;
 					/* Werte aus Sequenzer kopieren */
 					if (rec_x[signal])
 						ekoor[signal].koor.x		= koor[signal].koor.x;
@@ -1442,6 +1700,34 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 					break;
 			} /* switch */
 			break;
+		case MPUFFILE:
+			if (status->play || status->record) { beep (); break; }
+			switch (item)
+			{
+				case MPUFLOAD:
+				{
+					STR128 filename;
+					if (buffer_select (status, FALSE, filename) && buffer_confirm (status) &&
+					    buffer_load (status, filename) && window)
+						window->milli = 1;
+					break;
+				}
+				case MPUFSAVE:
+					if (status->buffer_file[0]) buffer_save (status, status->buffer_file);
+					else
+					{
+						STR128 filename;
+						if (buffer_select (status, TRUE, filename)) buffer_save (status, filename);
+					}
+					break;
+				case MPUFSAVEAS:
+				{
+					STR128 filename;
+					if (buffer_select (status, TRUE, filename)) buffer_save (status, filename);
+					break;
+				}
+			}
+			break;
 		case MPUFCOMM:
 			switch (item)
 			{
@@ -1711,6 +1997,7 @@ PRIVATE BOOLEAN timeline_delete (STAT_P status, LONG start, LONG end, WORD first
 		}
 	status->timeline_record_valid = FALSE;
 	status->new = TRUE;
+	status->buffer_dirty = TRUE;
 	return TRUE;
 }
 
@@ -2742,6 +3029,18 @@ PRIVATE	RTMCLASSP create (VOID)
 			destroy_obj (module);
 			return NULL;
 		}
+		status->buffer_ready = TRUE;
+		{
+			STR128 filename;
+			LONG count;
+			WORD result;
+			if (buffer_auto_filename (filename))
+			{
+				result = buffer_read (status, filename, &count);
+				if (result != PUF_BUFFER_OK && result != PUF_BUFFER_MISSING)
+					buffer_error (result, count, status->max_events);
+			}
+		}
 		
 		/* Setup-Strukturen initialisieren */
 		init_standard(module);
@@ -2822,6 +3121,7 @@ PUBLIC VOID destroy_mod (RTMCLASSP module)
 	set_daktstat(100);
 	close_daktstat();
 	destroy_obj (module);	/* weiter mit Standard-Routine */
+	if (puf_module == module) puf_module = NULL;
 } /* destroy_mod */
 
 /*****************************************************************************/
@@ -3243,6 +3543,9 @@ PUBLIC BOOLEAN term_mod (VOID)
 {
 	BOOLEAN ok = TRUE;
 
+	if (puf_module && puf_module->status && puf_module->status->buffer_ready &&
+	    puf_module->status->buffer_dirty)
+		ok &= buffer_auto_save (puf_module->status);
 	ok &= term_rsc ();
 	return (ok);
 } /* term_mod */

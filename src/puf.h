@@ -20,6 +20,7 @@
 
 GLOBAL BOOLEAN 	init_puf  		_((VOID));
 GLOBAL VOID		puf_refresh_output	_((VOID));
+GLOBAL BOOLEAN puf_quit_check (VOID);
 
 #endif /* __PUF__ */
 

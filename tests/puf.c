@@ -19,6 +19,8 @@
 #define SetTextDispobjValue test_puf_set_text_value
 #define search_window_object test_puf_search_window_object
 #define top_window test_puf_top_window
+#define open_alert test_puf_open_alert
+#define select_file test_puf_select_file
 VOID test_puf_v_gtext (WORD handle, WORD x, WORD y, const char *text);
 VOID test_puf_v_pline (WORD handle, WORD count, WORD *xy);
 WORD test_puf_wind_get (WORD handle, WORD field, WORD *x, WORD *y, WORD *w, WORD *h);
@@ -45,6 +47,8 @@ extern VOID v_gtext (WORD handle, WORD x, WORD y, const char *text);
 extern VOID v_pline (WORD handle, WORD count, WORD *xy);
 extern BOOL SetTextDispobjValue (DISPOBJP object, LONG value);
 extern VOID *mem_alloc (LONG size);
+extern WORD open_alert (BYTE *message);
+extern BOOLEAN select_file (BYTE *name, BYTE *path, BYTE *suffix, BYTE *label, BYTE *filename);
 
 static int capture_redraws, render_redraws, redraw_count;
 static int text_draws, cursor_draws;
@@ -107,6 +111,23 @@ static int fail_allocations, allocation_attempts;
 static WINDOWP setup_target;
 static WINDOW setup_dialog;
 static BOOLEAN capture_setup;
+static BOOLEAN capture_buffer;
+static WORD buffer_alert_choice, buffer_alerts;
+static CHAR buffer_selected[128];
+
+WORD test_puf_open_alert (BYTE *message)
+{
+	if (capture_buffer) { buffer_alerts++; return buffer_alert_choice; }
+	return open_alert (message);
+}
+
+BOOLEAN test_puf_select_file (BYTE *name, BYTE *path, BYTE *suffix, BYTE *label, BYTE *filename)
+{
+	if (!capture_buffer) return select_file (name, path, suffix, label, filename);
+	if (!buffer_selected[0]) return FALSE;
+	strcpy (filename, buffer_selected);
+	return TRUE;
+}
 
 WINDOWP test_puf_search_window_object (WORD class, WORD mode, OBJECT *object)
 {
@@ -958,6 +979,105 @@ static int test_puf_timeline_setup (FILE *out)
 	return failures;
 }
 
+static int test_puf_buffer (FILE *out)
+{
+	STATUS saved = {0}, loaded = {0};
+	KOOR_ALL a[6] = {0}, b[6] = {0};
+	TRACK_ALL at[6] = {0}, bt[6] = {0};
+	VOL_ALL av[6] = {0}, bv[6] = {0};
+	UBYTE header[PUF_BUFFER_HEADER];
+	STR128 old_info, automatic, selected;
+	RTMCLASS owner = {0};
+	WINDOW owner_window = {0};
+	RTMCLASSP old_module = puf_module;
+	LONG count;
+	WORD failures = 0, result;
+	FILE *file;
+	OBJECT *menu = rs_trindex[PUF_MENU];
+	strcpy (old_info, info_path); info_path[0] = 0;
+	remove ("PUF.PFB"); remove ("PUFNAM.PFB"); remove ("PUFBAD.PFB");
+	saved.max_events = loaded.max_events = 5;
+	saved.koors_p = a; saved.tracks_p = at; saved.vols_p = av;
+	loaded.koors_p = b; loaded.tracks_p = bt; loaded.vols_p = bv;
+	if (menu[MPUFFILE].ob_state & DISABLED || menu[14].ob_tail != MPUFSAVEAS ||
+	    menu[MPUFLOAD].ob_next != MPUFSAVE || menu[MPUFSAVE].ob_next != MPUFSAVEAS ||
+	    menu[MPUFSAVEAS].ob_next != 14 || menu[14].ob_height != 3)
+	{ fputs ("FAIL PUF file menu is enabled and linked\n", out); failures++; }
+	if (!buffer_auto_filename (automatic) || strcmp (automatic, "PUF.PFB") ||
+	    buffer_read (&loaded, automatic, &count) != PUF_BUFFER_MISSING)
+	{ fputs ("FAIL PUF automatic state filename or absent file handling\n", out); failures++; }
+	a[2].koor[3].koor.x = -63; a[2].koor[3].koor.y = 42; a[2].koor[3].koor.z = -1;
+	a[2].koor[3].volume = 127; at[2].track[3] = 7; av[2].volume[3] = 99;
+	a[5].koor[8].koor.z = 63; at[5].track[8] = 8;
+	if (buffer_count (&saved) != 5 || buffer_write (&saved, "PUFNAM.PFB") != PUF_BUFFER_OK)
+	{ fputs ("FAIL PUF buffer save or used event count\n", out); failures++; }
+	file = fopen ("PUFNAM.PFB", "rb");
+	if (!file || fread (header, 1, sizeof (header), file) != sizeof (header))
+	{ fputs ("FAIL PUF buffer header\n", out); failures++; }
+	else
+	{
+		if (memcmp (header, "PFB1", 4) || buffer_get32 (header + 4) != QUANT ||
+		    buffer_get32 (header + 8) != 5 || buffer_get16 (header + 12) != MAXSIGNALS)
+		{ fputs ("FAIL PUF buffer header version, quantization or event count\n", out); failures++; }
+		fclose (file);
+	}
+	if (buffer_read (&loaded, "PUFNAM.PFB", &count) != PUF_BUFFER_OK || count != 5 ||
+	    b[2].koor[3].koor.x != -63 || b[2].koor[3].koor.y != 42 ||
+	    b[2].koor[3].koor.z != -1 || b[2].koor[3].volume != 127 ||
+	    bt[2].track[3] != 7 || bv[2].volume[3] != 99 || b[5].koor[8].koor.z != 63)
+	{ fputs ("FAIL PUF buffer round trip lost coordinates, tracks or volume\n", out); failures++; }
+	b[1].koor[0].koor.x = 12;
+	if (buffer_read (&loaded, "PUFNAM.PFB", &count) != PUF_BUFFER_OK || b[1].koor[0].koor.x)
+	{ fputs ("FAIL PUF buffer load did not clear unused samples\n", out); failures++; }
+	file = fopen ("PUFBAD.PFB", "wb");
+	if (file)
+	{
+		memcpy (header, "PFB9", 4);
+		fwrite (header, 1, sizeof (header), file);
+		fclose (file);
+	}
+	if (buffer_read (&loaded, "PUFBAD.PFB", &count) != PUF_BUFFER_FORMAT ||
+	    b[2].koor[3].koor.x != -63)
+	{ fputs ("FAIL PUF invalid file must preserve current contents\n", out); failures++; }
+	loaded.max_events = 4;
+	result = buffer_read (&loaded, "PUFNAM.PFB", &count);
+	if (result != PUF_BUFFER_CAPACITY || count != 5 || b[2].koor[3].koor.x != -63)
+	{ fputs ("FAIL PUF oversized buffer must preserve current contents\n", out); failures++; }
+	loaded.max_events = 5;
+	capture_buffer = TRUE; buffer_alerts = 0; buffer_alert_choice = 3;
+	saved.buffer_dirty = TRUE;
+	if (buffer_confirm (&saved) || buffer_alerts != 1 || !saved.buffer_dirty)
+	{ fputs ("FAIL PUF unsaved cancel leaves buffer dirty\n", out); failures++; }
+	buffer_alert_choice = 2;
+	if (!buffer_confirm (&saved) || saved.buffer_dirty)
+	{ fputs ("FAIL PUF discard allows proceeding\n", out); failures++; }
+	saved.buffer_dirty = TRUE; buffer_alert_choice = 1;
+	if (!buffer_confirm (&saved) || saved.buffer_dirty ||
+	    buffer_read (&loaded, automatic, &count) != PUF_BUFFER_OK || b[2].koor[3].koor.x != -63)
+	{ fputs ("FAIL PUF quit save writes automatic state\n", out); failures++; }
+	strcpy (buffer_selected, "PUFNAM.PFB");
+	if (!buffer_select (&saved, TRUE, selected) || strcmp (selected, buffer_selected))
+	{ fputs ("FAIL PUF file selector returns chosen buffer\n", out); failures++; }
+	owner.status = &saved; owner_window.module = &owner; puf_module = &owner;
+	saved.buffer_ready = TRUE; saved.buffer_dirty = TRUE; buffer_alert_choice = 3;
+	if (puf_quit_check () || !saved.buffer_dirty)
+	{ fputs ("FAIL PUF quit hook must honor unsaved cancellation\n", out); failures++; }
+	handle_menu_mod (&owner_window, MPUFFILE, MPUFSAVEAS);
+	if (strcmp (saved.buffer_file, buffer_selected) || saved.buffer_dirty ||
+	    buffer_read (&loaded, automatic, &count) != PUF_BUFFER_OK)
+	{ fputs ("FAIL PUF Save As writes named and automatic buffers\n", out); failures++; }
+	a[2].koor[3].koor.x = 20;
+	saved.buffer_dirty = TRUE; buffer_alert_choice = 2;
+	handle_menu_mod (&owner_window, MPUFFILE, MPUFLOAD);
+	if (saved.buffer_dirty || a[2].koor[3].koor.x != -63 || owner_window.milli != 1)
+	{ fputs ("FAIL PUF Load confirms unsaved changes and restores named data\n", out); failures++; }
+	capture_buffer = FALSE;
+	remove ("PUF.PFB"); remove ("PUFNAM.PFB"); remove ("PUFBAD.PFB");
+	strcpy (info_path, old_info);
+	puf_module = old_module;
+	return failures;
+}
+
 int test_puf (FILE *out)
 {
 	union
@@ -974,6 +1094,7 @@ int test_puf (FILE *out)
 	{ fputs ("FAIL PUF is missing the AES maximize element\n", out); failures++; }
 	failures += test_puf_timeline_selection (out);
 	failures += test_puf_timeline_setup (out);
+	failures += test_puf_buffer (out);
 	module.status = &state;
 	module.actual = &actual;
 	module.window = &window;

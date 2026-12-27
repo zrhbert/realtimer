@@ -41,6 +41,9 @@
 #include "objects.h"		/* for save_info_obj */
 #include "dispobj.h"
 #include "frame.h"
+#if INCLUDE_RTM_OPT_MODULES
+#include "puf.h"
+#endif
 
 #include "export.h"
 #include "windows.h"
@@ -930,6 +933,9 @@ GLOBAL BOOLEAN setup_dialogs_check (VOID)
     if (windows[i]->opened > 0 &&
         (!setup_dialog_close (windows[i]) ||
          (windows[i]->test && !windows[i]->test (windows[i], DO_CLOSE)))) return FALSE;
+#if INCLUDE_RTM_OPT_MODULES
+  if (!puf_quit_check ()) return FALSE;
+#endif
   return TRUE;
 }
 

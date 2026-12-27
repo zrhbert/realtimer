@@ -4,11 +4,15 @@
 #define MPUFINFO 3   /* TITLE in Baum PUF_MENU */
 #define MPUFCOMMANDS 4   /* TITLE in Baum PUF_MENU */
 #define MPUFANZEIGEN 5   /* TITLE in Baum PUF_MENU */
+#define MPUFFILE 5
 #define MPUFCOMM 6   /* TITLE in Baum PUF_MENU */
 #define MPUFOPTIONS 7   /* TITLE in Baum PUF_MENU */
 #define MPUFINFOANZEIG 10  /* STRING in Baum PUF_MENU */
 #define MPUFDELETEREST 12  /* STRING in Baum PUF_MENU */
 #define MPUFDELETEALL 13  /* STRING in Baum PUF_MENU */
+#define MPUFLOAD 15  /* STRING in Baum PUF_MENU */
+#define MPUFSAVE 16  /* STRING in Baum PUF_MENU */
+#define MPUFSAVEAS 19 /* STRING in Baum PUF_MENU */
 #define MPUFCOMMBIG 18  /* STRING in Baum PUF_MENU */
 #define MPUFSETUPS 20  /* STRING in Baum PUF_MENU */
 
