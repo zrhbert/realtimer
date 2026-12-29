@@ -299,6 +299,7 @@ GLOBAL WORD open_alert (BYTE *alertmsg)
   BYTE    *p, *s;
   STRING  str;
 
+  if (!alertmsg) return 0;
   image1  = find_type (alert_tree, ROOT, G_IMAGE);
   string1 = find_type (alert_tree, ROOT, G_STRING);
   button1 = find_type (alert_tree, ROOT, G_BUTTON);
@@ -375,8 +376,22 @@ GLOBAL WORD open_alert (BYTE *alertmsg)
     if (*p != SEP_CLOSE) p++;
   } /* while */
 
-  p = strchr (p, SEP_OPEN) + 1;                /* Button-Definitionen holen */
-  sscanf (p, "%d|%d|%d|%d", &bell, &def, &cancel, &help);
+  bell = cancel = help = 0;
+  def = 1;
+  alert_help[0] = EOS;
+  p = strchr (p, SEP_OPEN);
+  if (p)
+  {
+    sscanf (p + 1, "%d|%d|%d|%d", &bell, &def, &cancel, &help);
+    p = strchr (p + 1, SEP_OPEN);
+    if (p)
+    {
+      strcpy (alert_help, p + 1);
+      s = strchr (alert_help, SEP_CLOSE);
+      if (s) *s = EOS;
+      else alert_help[0] = EOS;
+    }
+  }
 
   if (def != 0)
   {
@@ -396,11 +411,6 @@ GLOBAL WORD open_alert (BYTE *alertmsg)
     do_flags (alert_tree, help, HELP_FLAG);
     undo_flags (alert_tree, help, EXIT);
   } /* if */
-
-  p = strchr (p, SEP_OPEN) + 1;                /* Hilfstext-Definitionen holen */
-  strcpy (alert_help, p);
-  p  = strchr (alert_help, SEP_CLOSE);
-  *p = EOS;
 
   maxbut = max (maxbut, MINBUT);               /* Minimale Breite der Knöpfe */
 

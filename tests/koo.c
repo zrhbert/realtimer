@@ -29,28 +29,34 @@ int test_koo (FILE *out)
 	window.scroll.w = 200; window.scroll.h = 100;
 	create_displayobs (&window);
 	TextCellSizeMode (TRUE, &w, &h);
+	h++;
 	small_w = w; small_h = h;
 	element = list_next (window.dispobjs);
 	object = (DISPOBJP)element->key;
 	if (window.special != 2 || !(object->status->text.mode & TextSmall) ||
-	    strcmp (object->text[0], "Sig   X    Y    Z  Zoom  VOL  Spd  Pos CMI ") ||
-	    object->work.w != 43 * w)
+	    (object->status->text.mode & TextFrame) ||
+	    strcmp (object->text[0], "Sig    X     Y     Z  Zoom   VOL   Spd   Pos   CMI ") ||
+	    object->work.w != 51 * w)
 	{ fputs ("FAIL KOO compact font and shifted Zoom/CMI header\n", out); failures++; }
 	element = list_next (element);
 	object = (DISPOBJP)element->key;
-	if (strcmp (object->text[0], "0") || object->work.w != w || object->work.x != w ||
-	    !(object->status->text.mode & TextSmall))
-	{ fputs ("FAIL KOO signal digit moves right without changing column width\n", out); failures++; }
+	if (strcmp (object->text[0], "0") || object->work.w != w + 2 * TEXT_PAD || object->work.x != w - TEXT_PAD ||
+	    !(object->status->text.mode & TextSmall) || !(object->status->text.mode & TextFrame) ||
+	    !(object->status->text.mode & TextColor) || !(object->status->text.mode & TextPad) || object->work.h != h)
+	{ fputs ("FAIL KOO signal digit has balanced padding without moving the glyph\n", out); failures++; }
 	for (element = list_next (window.dispobjs); element != window.dispobjs; element = list_next (element))
 	{
 		object = (DISPOBJP)element->key;
 		if (object->var[0] == VAR_LFA_QUADPOS1 || object->var[0] == VAR_LFA_QUADPOS1 + 1)
 		{
+			if (!(object->status->text.mode & TextFrame) || !(object->status->text.mode & TextClear) ||
+			    strcmp (object->text[0], " %4ld ") || object->work.w != 6 * w)
+			{ fputs ("FAIL KOO value cells opt into frames and clearing\n", out); failures++; }
 			quad[object->var[0] - VAR_LFA_QUADPOS1] = object->work.x;
 			seen++;
 		}
 	}
-	if (seen != 2 || quad[0] != 9 * w || quad[1] != 18 * w)
+	if (seen != 2 || quad[0] != 10 * w || quad[1] != 19 * w)
 	{ fputs ("FAIL KOO small-font QuadPos values do not align under their groups\n", out); failures++; }
 	{
 		DISPOBJP grid[MAXSETVARS] = {0}, labels[4] = {0}, header = NULL;
@@ -83,7 +89,9 @@ int test_koo (FILE *out)
 				object = grid[row * 10 + column];
 				if (!object || object->work.x != (6 + 5 * column) * w ||
 				    object->work.y != (17 + row) * h || object->work.w != 5 * w ||
-				    !(object->status->text.mode & TextSmall) || !(object->status->text.mode & TextBounded))
+				    !(object->status->text.mode & TextSmall) || !(object->status->text.mode & TextBounded) ||
+				    !(object->status->text.mode & TextFrame) || !(object->status->text.mode & TextPad) ||
+				    strcmp (object->text[0], "%4ld "))
 				{ fputs ("FAIL KOO SysVAR grid geometry or variable binding\n", out); failures++; break; }
 			}
 		}
@@ -100,13 +108,14 @@ int test_koo (FILE *out)
 			if (strcmp (grid[0]->status->text.text[0], "**** ")) { fputs ("FAIL KOO SysVAR negative overflow indicator\n", out); failures++; }
 		}
 	}
-	window.scroll.w = 600; window.scroll.h = 400;
-	wi_start_mod (&window);
 	TextCellSizeMode (FALSE, &large_w, &large_h);
+	large_h++;
+	window.scroll.w = 600; window.scroll.h = max (400, KOO_ROWS * large_h);
+	wi_start_mod (&window);
 	element = list_next (window.dispobjs);
 	object = (DISPOBJP)element->key;
 	if (window.special != 1 || !(object->status->text.mode & TextLarge) ||
-	    object->work.w != 43 * large_w || koo_small_font (&window))
+	    object->work.w != 51 * large_w || koo_small_font (&window))
 	{ fputs ("FAIL KOO restores the large font when the window fits\n", out); failures++; }
 	window.scroll.w = 200; window.scroll.h = 100;
 	wi_start_mod (&window);

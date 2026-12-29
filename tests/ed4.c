@@ -19,13 +19,20 @@ static short test_ed4_graf_mouse (short form, const MFORM *address);
 #define open_window test_ed4_open_window
 #define draw_object test_ed4_draw_object
 #define search_window_object test_ed4_search_window_object
+#define mt_lbox_set_items test_ed4_lbox_set_items
+#define mt_lbox_update test_ed4_lbox_update
+#define mt_lbox_ascroll_to test_ed4_lbox_scroll
+#define mt_lbox_set_asldr test_ed4_lbox_slider
+#define open_alert test_ed4_open_alert
 #include "../src/ed4.c"
 #undef top_window
 #undef redraw_window
 #undef open_window
 #undef draw_object
 #undef search_window_object
+#undef open_alert
 extern WINDOWP search_window_object (WORD class, WORD mode, OBJECT *object);
+extern WORD open_alert (BYTE *message);
 
 extern VOID top_window (WINDOWP window);
 extern VOID redraw_window (WINDOWP window, CONST RECT *area);
@@ -33,11 +40,35 @@ extern BOOLEAN open_window (WINDOWP window);
 extern VOID draw_object (WINDOWP window, WORD object);
 
 static int capture_property, property_redraws, property_tops;
-static int property_draws[EC4CUEOK + 1];
+static int property_draws[ED4PATHLAST + 1];
 static int property_mouse_calls;
 static WINDOWP setup_target;
 static WINDOW setup_dialog;
 static BOOLEAN capture_setup;
+static int lbox_sets, lbox_updates, lbox_scroll;
+static int path_alerts;
+static CHAR path_alert[256];
+static BOOLEAN capture_path_alert;
+
+WORD test_ed4_open_alert (BYTE *message)
+{
+    if (capture_path_alert)
+    {
+        path_alerts++;
+        strcpy (path_alert, message);
+        return 1;
+    }
+    return open_alert (message);
+}
+
+static BOOL test_ed4_preview_work (DISPOBJP object, RECT *area) { object->work = *area; return TRUE; }
+void test_ed4_lbox_set_items (LIST_BOX *box, LBOX_ITEM *items, short *global)
+{ lbox_sets++; }
+void test_ed4_lbox_update (LIST_BOX *box, GRECT *rect, short *global)
+{ lbox_updates++; }
+void test_ed4_lbox_scroll (LIST_BOX *box, short first, GRECT *area, GRECT *slider, short *global)
+{ lbox_scroll = first; }
+void test_ed4_lbox_slider (LIST_BOX *box, short first, GRECT *rect, short *global) {}
 
 WINDOWP test_ed4_search_window_object (WORD class, WORD mode, OBJECT *object)
 {
@@ -53,7 +84,7 @@ static short test_ed4_graf_mouse (short form, const MFORM *address)
 
 VOID test_ed4_draw_object (WINDOWP window, WORD object)
 {
-    if (capture_property) { if (object <= EC4CUEOK) property_draws[object]++; return; }
+    if (capture_property) { if (object <= ED4PATHLAST) property_draws[object]++; return; }
     draw_object (window, object);
 }
 
@@ -119,6 +150,218 @@ VOID test_ed4_midi_send (SHORT ref, void *event)
     sent_velocity = Vel ((MidiEvPtr)event);
 }
 
+static int test_ed4_paths (FILE *out)
+{
+    RTMCLASS module = {0};
+    STATUS status = {0};
+    WINDOW window = {0};
+    SOUNDOBJ header = {0}, cue = {0};
+    ED4POINT points[2] = {{1000,-40,0,-40,0},{5000,40,20,40,127}}, point;
+    PUF_INF event = {0};
+    KOOR_ALL koors = {0};
+    TRACK_ALL tracks = {0};
+    VOL_ALL volumes = {0};
+    OBJECT *tree = ed4_property_tree ();
+    DISPOBJ preview = {0};
+    DISPOBJSTATUS preview_status = {0};
+    char fake_box;
+    int failures = 0;
+    WORD i;
+    MKINFO click = {0};
+    header.next = header.prev = &header;
+    module.status = &status; module.window = &window; window.module = &module;
+    status.cue_list = &header;
+    cue.path = ed4_path_new (points, 2);
+    cue.motion = ED4_MOTION_PATH; cue.cue_time = 1000; cue.entry_time = 1000; cue.exit_time = 5000;
+    cue.input_ch[0] = 3; cue.input_ch[1] = 4; cue.position[1].x = 5; cue.ev_vel = 90;
+    if (!ed4_path_valid (points, 2) || !ed4_path_at (cue.path, 3000, &point) ||
+        point.x || point.y != 10 || point.z || point.volume != 63 ||
+        ed4_path_at (cue.path, 999, &point) || ed4_path_at (cue.path, 5001, &point))
+    { fputs ("FAIL ED4 path interpolation or active range\n", out); failures++; }
+    points[1].time = points[0].time;
+    if (ed4_path_valid (points, 2))
+    { fputs ("FAIL ED4 rejects unordered keyframes\n", out); failures++; }
+    points[1].time = 5000;
+    InsertSOByOwnTime (&cue, &header);
+    event.koors = &koors; event.tracks = &tracks; event.volumes = &volumes;
+    status.posit = 3000; module.special = 1; sent_count = 0;
+    apply (&module, &event);
+    apply (&module, &event);
+    if (koors.koor[1].koor.x || koors.koor[1].koor.y != 10 || koors.koor[1].volume != 63 ||
+        koors.koor[2].koor.x != 5 || tracks.track[1] != 3 || volumes.volume[1] != 63 || sent_count != 1)
+    { fputs ("FAIL ED4 path playback, offsets or single trigger\n", out); failures++; }
+    remove ("ED4PATH.CUE");
+    if (!save_cues (&module, "ED4PATH.CUE"))
+    { fputs ("FAIL ED4 path cue save\n", out); failures++; }
+    RemoveSO (&cue);
+    if (!load_cues (&module, "ED4PATH.CUE") || header.next == &header ||
+        header.next->motion != ED4_MOTION_PATH || !header.next->path || header.next->path->count != 2 ||
+        header.next->path->points[1].volume != 127)
+    { fputs ("FAIL ED4 V3 cue path round trip\n", out); failures++; }
+    else
+    {
+        property_window = &window; property_module = &module; window.object = tree;
+        property_select (header.next);
+        if (path_mode != ED4_MOTION_PATH || path_count != 2 || tree[ED4PATHBOX].ob_width <= 0)
+        { fputs ("FAIL ED4 editor initializes path controls\n", out); failures++; }
+        if (tree[ED4_PATH_CELL(0,0)].ob_type != G_BOXTEXT ||
+            !is_state (tree, ED4_PATH_CELL(0,0), SELECTED) ||
+            !is_state (tree, ED4_PATH_CELL(0,1), SELECTED) ||
+            tree[ED4_PATH_CELL(0,0)].ob_spec.tedinfo->te_color != 0x1100 ||
+            tree[ED4_PATH_CELL(0,2)].ob_spec.tedinfo->te_just != TE_RIGHT ||
+            tree[ED4PATHHEAD].ob_spec.free_string[20] != 'X' ||
+            tree[ED4PATHHEAD].ob_spec.free_string[38] != 'V' ||
+            tree[ED4PATHLIST].ob_x + tree[ED4PATHLIST].ob_width != tree[ED4PATHUP].ob_x ||
+            !is_flags (tree, ED4PATHSLIDER, HIDETREE) || !is_state (tree, ED4PATHUP, DISABLED))
+        { fputs ("FAIL ED4 path cells must clear their background and align with headers and scrollbar\n", out); failures++; }
+        set_ptext (tree, ED4PATHX, "-20");
+        if (!property_dirty ())
+        { fputs ("FAIL ED4 editor detects path field edits\n", out); failures++; }
+        property_apply ();
+        if (header.next->path->points[0].x != -20 || property_dirty ())
+        { fputs ("FAIL ED4 Apply persists path edits and clears dirty state\n", out); failures++; }
+        path_draft[0].time = 0; path_draft[1].time = 15750;
+        property_path_fields (tree);
+        window.exit_obj = ED4PATHINSERT;
+        property_click (&window, &click);
+        if (path_count != 3 || path_draft[0].time != 0 || path_draft[1].time != 1000 ||
+            path_draft[2].time != 16750)
+        { fputs ("FAIL ED4 Insert at zero shifts later points by one second\n", out); failures++; }
+        property_path_load (header.next);
+        path_selected = 1;
+        property_path_fields (tree);
+        window.exit_obj = ED4PATHINSERT;
+        property_click (&window, &click);
+        if (path_count != 3 || path_draft[0].time != 1000 || path_draft[1].time != 2000 ||
+            path_draft[2].time != 5000)
+        { fputs ("FAIL ED4 Insert defaults to one second after the previous point\n", out); failures++; }
+        property_path_load (header.next);
+        path_draft[1].time = 1500; path_selected = 1;
+        property_path_fields (tree);
+        window.exit_obj = ED4PATHINSERT;
+        property_click (&window, &click);
+        if (path_count != 3 || path_draft[1].time != 2000 || path_draft[2].time != 3000)
+        { fputs ("FAIL ED4 Insert makes room for a one-second offset\n", out); failures++; }
+        property_path_load (header.next);
+        property_path_fields (tree);
+        window.exit_obj = ED4PATHADD;
+        property_click (&window, &click);
+        property_click (&window, &click);
+        if (path_count != 4 || path_draft[2].time != 6000 || path_draft[3].time != 7000)
+        { fputs ("FAIL ED4 Add defaults to one second after each previous point\n", out); failures++; }
+        path_draft[0].time = path_draft[1].time = 0;
+        path_draft[2].time = path_draft[3].time = 15750;
+        property_path_fields (tree);
+        capture_path_alert = TRUE; path_alerts = 0;
+        window.exit_obj = EC4CUEOK;
+        property_click (&window, &click);
+        if (path_alerts != 1 || !strstr (path_alert, "[0|1|0|0][]") ||
+            header.next->path->count != 2 || path_count != 4 || path_draft[2].time != 15750)
+        { fputs ("FAIL ED4 Apply rejects duplicate times without crashing or losing the draft\n", out); failures++; }
+        capture_path_alert = FALSE;
+        property_path_load (header.next);
+        property_path_fields (tree);
+        property_path_time (&window, ED4PATHTIME, 2000);
+        if (path_draft[path_selected].time != 2000)
+        { fputs ("FAIL ED4 TRA-style time update changes selected path point\n", out); failures++; }
+        property_path_value (&window, ED4PATHV, 88);
+        if (path_draft[path_selected].volume != 88)
+        { fputs ("FAIL ED4 mouse value update changes selected volume\n", out); failures++; }
+        path_count = 8;
+        for (i = 2; i < 8; i++) { path_draft[i] = path_draft[1]; path_draft[i].time = 5000 + (i-1)*125; }
+        property_path_scroll (&window, 2);
+        property_path_list (tree, FALSE);
+        if (path_start != 2 || strcmp (tree[ED4_PATH_CELL(0,0)].ob_spec.tedinfo->te_ptext, "3") ||
+            !strstr (tree[ED4_PATH_CELL(0,1)].ob_spec.tedinfo->te_ptext, "00:00:05:125") ||
+            is_flags (tree, ED4PATHSLIDER, HIDETREE) || is_state (tree, ED4PATHUP, DISABLED))
+        { fputs ("FAIL ED4 fallback list scrolls multi-column rows\n", out); failures++; }
+        path_list = (LIST_BOX *)&fake_box; path_wdialog = TRUE; path_list_checked = TRUE; window.opened = 1;
+        property_path_list (tree, FALSE);
+        if (!lbox_sets || !lbox_updates)
+        { fputs ("FAIL ED4 uses WDIALOG list updates when available\n", out); failures++; }
+        {
+            struct SET_ITEM_args args = {0};
+            args.tree = tree; args.obj_index = ED4_PATH_ROW(1); args.item = &path_items[4];
+            property_wdlg_set (args);
+            if (strcmp (tree[ED4_PATH_CELL(1,0)].ob_spec.tedinfo->te_ptext, "5"))
+            { fputs ("FAIL WDIALOG callback renders separate point columns\n", out); failures++; }
+        }
+        path_list = NULL; path_wdialog = FALSE; window.opened = 0;
+        path_count = 2; path_selected = 0;
+        preview.status = &preview_status; preview.set_work = test_ed4_preview_work;
+        path_preview = &preview; window.opened = 1;
+        property_path_preview (&window, FALSE);
+        if (preview_status.space.position[0].x != -20 || preview_status.space.volume[0] != 88 ||
+            !preview_status.space.crosshair[0] || !preview_status.space.vol_line[0])
+        { fputs ("FAIL ED4 preview follows selected XYZ and volume\n", out); failures++; }
+        window.opened = 0; path_preview = NULL;
+        path_count = 4;
+        path_draft[0].time = 0; path_draft[1].time = 1000;
+        path_draft[2].time = 15750; path_draft[3].time = 16000;
+        property_path_fields (tree);
+        property_apply ();
+        if (header.next->path->count != 4 || header.next->path->points[3].time != 16000)
+        { fputs ("FAIL ED4 Apply persists four valid path points\n", out); failures++; }
+        property_window = NULL; property_module = NULL; property_event = NULL;
+    }
+    while (header.next != &header) DestroySO (header.next);
+    ed4_path_release (cue.path); cue.path = NULL;
+    ed4_path_release (property_original.path); property_original.path = NULL;
+    remove ("ED4PATH.CUE");
+    {
+        FILE *legacy = fopen ("ED4PATH.CUE", "wb");
+        LONG count = 1, size = ED4_CUE_V2_SIZE, next = 1;
+        SOUNDOBJ old = {0};
+        old.cue_time = 1250; old.volume = 77;
+        if (legacy)
+        {
+            fputs ("ED4 CUE V2\n", legacy);
+            fwrite (&count, sizeof (count), 1, legacy);
+            fwrite (&size, sizeof (size), 1, legacy);
+            fwrite (&next, sizeof (next), 1, legacy);
+            fwrite (&old, size, 1, legacy);
+            fclose (legacy);
+            if (!load_cues (&module, "ED4PATH.CUE") || header.next == &header ||
+                header.next->motion != ED4_MOTION_SPEED || header.next->path)
+            { fputs ("FAIL ED4 V2 cues still load as Speed\n", out); failures++; }
+            while (header.next != &header) DestroySO (header.next);
+        }
+        remove ("ED4PATH.CUE");
+    }
+    return failures;
+}
+
+static int test_ed4_list_pixels (FILE *out)
+{
+    OBJECT *tree = ed4_property_tree ();
+    WORD work_in[11], work_out[57], handle, width, height, cw, ch, old_handle = vdi_handle;
+    WORD x, y, selected, unselected, index, color, i, failures = 0;
+    WORD old_x = tree[ROOT].ob_x, old_y = tree[ROOT].ob_y;
+    if (appl_init () < 0) return 0;
+    handle = graf_handle (&width, &height, &cw, &ch);
+    for (i = 0; i < 10; i++) work_in[i] = 1;
+    work_in[10] = RC;
+    v_opnvwk (work_in, &handle, work_out);
+    if (!handle) { appl_exit (); return 0; }
+    vdi_handle = handle;
+    tree[ROOT].ob_x = 20; tree[ROOT].ob_y = 20;
+    property_path_row_data (tree, 0, 0, TRUE);
+    property_path_row_data (tree, 1, 1, FALSE);
+    objc_offset (tree, ED4PATHLIST, &x, &y);
+    objc_draw (tree, ED4PATHLIST, MAX_DEPTH, x, y, tree[ED4PATHLIST].ob_width, tree[ED4PATHLIST].ob_height);
+    objc_offset (tree, ED4_PATH_CELL(0,2), &x, &y);
+    v_get_pixel (handle, x+1, y+1, &index, &color);
+    selected = work_out[13] > 2 ? color : index;
+    objc_offset (tree, ED4_PATH_CELL(1,2), &x, &y);
+    v_get_pixel (handle, x+1, y+1, &index, &color);
+    unselected = work_out[13] > 2 ? color : index;
+    if (selected == unselected)
+    { fputs ("FAIL ED4 list selection does not paint opaque cell backgrounds\n", out); failures++; }
+    tree[ROOT].ob_x = old_x; tree[ROOT].ob_y = old_y;
+    v_clsvwk (handle); vdi_handle = old_handle; appl_exit ();
+    return failures;
+}
+
 int test_ed4 (FILE *out)
 {
     RTMCLASS module = {0};
@@ -138,6 +381,8 @@ int test_ed4 (FILE *out)
     SOUNDOBJ edited = {0};
     STR128 old_path;
     int failures = 0;
+    failures += test_ed4_paths (out);
+    failures += test_ed4_list_pixels (out);
 
     module.status = &status;
     module.actual = &actual;
@@ -338,7 +583,7 @@ int test_ed4 (FILE *out)
     remove ("ED4TEST.CUE");
     {
         FILE *legacy;
-        LONG count = 1, size = sizeof (SOUNDOBJ) - sizeof (LONG);
+        LONG count = 1, size = ED4_CUE_V2_SIZE - sizeof (LONG);
         first.sequence = 0;
         legacy = fopen ("ED4TEST.CUE", "wb");
         if (legacy)
@@ -388,20 +633,38 @@ int test_ed4 (FILE *out)
         WINDOW bottom = {0};
         DISPOBJP object;
         LIST_P element;
+        WORD work_in[11], work_out[57], handle, width, height, cell_w, cell_h, i, old_handle = vdi_handle;
+        if (appl_init () < 0) { failures++; return failures; }
+        handle = graf_handle (&width, &height, &cell_w, &cell_h);
+        for (i = 0; i < 10; i++) work_in[i] = 1;
+        work_in[10] = RC;
+        v_opnvwk (work_in, &handle, work_out);
+        vdi_handle = handle;
         bottom.scroll.w = 320; bottom.scroll.h = 200; bottom.work = bottom.scroll;
         bottom.dispobjs = list_create ();
         create_displayobs (&bottom);
         element = list_next (list_next (bottom.dispobjs));
         object = (DISPOBJP)element->key;
-        if (object->work.w != 320 || !(object->status->text.mode & TextClear) ||
+        TextCellSize (&cell_w, &cell_h);
+        if (object->work.x != 2 || object->work.w != 317 ||
+            object->work.h != cell_h + 1 || object->work.y + object->work.h != bottom.scroll.h - 1 ||
+            !(object->status->text.mode & TextClear) || !(object->status->text.mode & TextFrame) ||
+            !(object->status->text.mode & TextDividers) ||
             strcmp (object->text[0], "Input: %ld") || strcmp (object->text[1], " X: %ld") ||
             strcmp (object->text[5], " Obj-Spd: %ld"))
-        { fputs ("FAIL ED4 bottom values do not share one blank between fields\n", out); failures++; }
+        { fputs ("FAIL ED4 bottom values share a frame and one blank between fields\n", out); failures++; }
+        bottom.module = &module;
+        status.new = TRUE;
+        wi_start_mod (&bottom);
+        if (object->work.x != 2 || object->work.w != 317 || object->work.y + object->work.h != bottom.scroll.h - 1)
+        { fputs ("FAIL ED4 redraw preserves the inset bottom frame\n", out); failures++; }
+        status.new = FALSE;
         object->delete (object);
         element = list_next (bottom.dispobjs);
         object = (DISPOBJP)element->key;
         object->delete (object);
         list_destroy (bottom.dispobjs);
+        v_clsvwk (handle); vdi_handle = old_handle; appl_exit ();
     }
     edited.cue_time = 1250;
     edited.entry_time = 1000;
@@ -436,7 +699,7 @@ int test_ed4 (FILE *out)
         LONG id;
         if (properties[ROOT].ob_tail != EC4CUELAST ||
             properties[EC4CUELAST].ob_next != ROOT ||
-            !is_flags (properties, EC4CUELAST, LASTOB))
+            !is_flags (properties, ED4PATHLAST, LASTOB))
         {
             fputs ("FAIL ED4 editor root tail must end at Last for AES parent lookup\n", out);
             failures++;

@@ -27,6 +27,9 @@
 #include "xrsrc.h"
 #include "time.h"
 #include <errno.h>
+#include <stddef.h>
+#include <gemx.h>
+#include <mint/cookie.h>
 
 #include "realtim5.h"
 #include "ed4_mod.h"
@@ -69,6 +72,8 @@
 #define MOD_RSC_NAME "ED4_MOD.RSC"		/* Name der Resource-Datei */
 
 #define MAXSETUPS 100L					/* Anzahl der ED4-Setups */
+#define ED4_CUE_V2_SIZE offsetof (SOUNDOBJ, motion)
+#define ED4_PATH_OFFSET 1000
 
 #define DIRECT_CONTROL 1					/* Steuerung direkt statt ber VAR an/aus */
 
@@ -179,6 +184,15 @@ PRIVATE VOID (*property_close_previous) (WINDOWP);
 PRIVATE BOOLEAN property_fixed;
 PRIVATE CHAR sequence_label[16];
 PRIVATE CHAR property_before[EC4CUEOK + 1][32];
+PRIVATE ED4POINT path_draft[ED4_PATH_MAX];
+PRIVATE WORD path_count, path_selected, path_start, path_mode;
+PRIVATE BOOLEAN path_invalid;
+PRIVATE LBOX_ITEM path_items[ED4_PATH_MAX];
+PRIVATE LIST_BOX *path_list;
+PRIVATE BOOLEAN path_list_checked, path_wdialog;
+PRIVATE DISPOBJP path_preview;
+PRIVATE WORD path_rows[ED4_PATH_ROWS] = {ED4PATHROW0,ED4PATHROW1,ED4PATHROW2,ED4PATHROW3,ED4PATHROW4,ED4PATHROW5};
+PRIVATE WORD path_controls[] = {ED4PATHLIST,ED4PATHUP,ED4PATHDOWN,ED4PATHBACK,ED4PATHSLIDER};
 
 PRIVATE RTMCLASSP	modulep[MAXMSAPPLS];			/* Zeiger auf Modul-Strukturen */
 PRIVATE WORD		refNums[2];				/* Index 1..max_instances, siehe init_midishare */						/* Referenznummern */
@@ -212,6 +226,7 @@ PRIVATE VOID	init_events 		_((RTMCLASSP module));
 PRIVATE SHORT	init_midishare 	_((VOID));
 
 PRIVATE VOID create_displayobs (WINDOWP window);
+PRIVATE VOID ed4_text_work (WINDOWP window, RECT *area);
 
 PRIVATE BOOLEAN	init_rsc			_((VOID));
 PRIVATE BOOLEAN	term_rsc			_((VOID));
@@ -248,8 +263,231 @@ PRIVATE VOID property_get (OBJECT *tree, SO_P event);
 PRIVATE VOID property_open (WINDOWP refwindow);
 PRIVATE VOID property_click (WINDOWP window, MKINFO *mk);
 PRIVATE VOID property_close (WINDOWP window);
-PRIVATE VOID property_apply (VOID);
+PRIVATE BOOLEAN property_apply (VOID);
 PRIVATE VOID property_select (SO_P event);
+PRIVATE VOID property_path_load (SO_P event);
+PRIVATE VOID property_path_show (OBJECT *tree);
+PRIVATE BOOLEAN property_path_get (OBJECT *tree);
+PRIVATE BOOLEAN property_path_dirty (VOID);
+PRIVATE VOID property_original_set (SO_P event);
+PRIVATE VOID property_path_preview (WINDOWP window, BOOLEAN draw);
+PRIVATE VOID property_path_list (OBJECT *tree, BOOLEAN redraw);
+PRIVATE VOID property_path_select (WORD index);
+PRIVATE VOID property_path_scroll (WINDOWP window, WORD first);
+PRIVATE VOID property_path_draw (WINDOWP window);
+PRIVATE VOID property_path_fields (OBJECT *tree);
+PRIVATE VOID property_path_time (WINDOWP window, WORD obj, LONG value);
+PRIVATE VOID property_path_value (WINDOWP window, WORD obj, LONG value);
+PRIVATE WORD property_path_row (WORD obj);
+
+PRIVATE VOID property_path_row_data (OBJECT *tree, WORD row, WORD index, BOOLEAN selected)
+{
+	WORD col, obj = ED4_PATH_ROW(row);
+	CHAR *cell;
+	ED4POINT *point = index >= 0 && index < path_count ? &path_draft[index] : NULL;
+	for (col = 0; col < ED4_PATH_COLS; col++)
+	{
+		TEDINFO *ted = tree[ED4_PATH_CELL(row,col)].ob_spec.tedinfo;
+		cell = ted->te_ptext;
+		if (!point) *cell = 0;
+		else switch (col)
+		{
+			case 0: sprintf (cell, "%d", index+1); break;
+			case 1: sprintf (cell, "%02ld:%02ld:%02ld:%03ld", point->time/3600000L,
+			                 (point->time/60000L)%60, (point->time/1000L)%60, point->time%1000L); break;
+			case 2: sprintf (cell, "%d", point->x); break;
+			case 3: sprintf (cell, "%d", point->y); break;
+			case 4: sprintf (cell, "%d", point->z); break;
+			case 5: sprintf (cell, "%d", point->volume); break;
+		}
+		ted->te_color = 0x1100;
+		if (selected && point) do_state (tree, ED4_PATH_CELL(row,col), SELECTED);
+		else undo_state (tree, ED4_PATH_CELL(row,col), SELECTED);
+	}
+	if (selected && point) do_state (tree, obj, SELECTED);
+	else undo_state (tree, obj, SELECTED);
+}
+
+PRIVATE WORD property_path_row (WORD obj)
+{
+	WORD row;
+	for (row = 0; row < ED4_PATH_ROWS; row++)
+		if (obj >= ED4_PATH_ROW(row) && obj <= ED4_PATH_CELL(row,ED4_PATH_COLS-1)) return row;
+	return NIL;
+}
+
+PRIVATE short __CDECL property_wdlg_set (struct SET_ITEM_args args)
+{
+	WORD row = property_path_row (args.obj_index);
+	if (row >= 0)
+		property_path_row_data (args.tree, row, args.item ? args.item->data1 : -1,
+		                        args.item && args.item->selected);
+	return args.obj_index;
+}
+
+PRIVATE void __CDECL property_wdlg_select (struct SLCT_ITEM_args args)
+{
+	if (args.item && args.item->data1 >= 0 && args.item->data1 < path_count)
+	{
+		path_selected = args.item->data1;
+		property_path_fields (args.tree);
+		property_path_preview (property_window, TRUE);
+	}
+}
+
+PRIVATE VOID property_path_list (OBJECT *tree, BOOLEAN redraw)
+{
+	WORD i, a=0,b=0,c=0,d=0, max, height, y;
+	LONG cookie;
+	if (!path_list_checked)
+	{
+		path_list_checked = TRUE;
+		if ((aes_global[0] >= 0x400 || Getcookie (C_MagX, &cookie) == 0) &&
+		    appl_getinfo (AES_WDIALOG, &a, &b, &c, &d) && a)
+			path_wdialog = TRUE;
+	}
+	for (i = 0; i < path_count; i++)
+	{
+		path_items[i].next = i+1 < path_count ? &path_items[i+1] : NULL;
+		path_items[i].selected = i == path_selected;
+		path_items[i].data1 = i; path_items[i].data2 = &path_draft[i]; path_items[i].data3 = NULL;
+	}
+	if (path_count <= ED4_PATH_ROWS)
+	{
+		do_flags (tree, ED4PATHSLIDER, HIDETREE);
+		do_state (tree, ED4PATHUP, DISABLED); do_state (tree, ED4PATHDOWN, DISABLED);
+	}
+	else
+	{
+		undo_flags (tree, ED4PATHSLIDER, HIDETREE);
+		undo_state (tree, ED4PATHUP, DISABLED); undo_state (tree, ED4PATHDOWN, DISABLED);
+	}
+	if (path_wdialog && property_window && property_window->opened)
+	{
+		if (!path_list)
+			path_list = lbox_create (tree, property_wdlg_select, property_wdlg_set,
+			                         path_count ? path_items : NULL, ED4_PATH_ROWS, path_start,
+			                         path_controls, path_rows, LBOX_VERT|LBOX_AUTO|LBOX_REAL|LBOX_SNGL,
+			                         100, NULL, NULL, 0, 0, 0, 0);
+		else lbox_set_items (path_list, path_count ? path_items : NULL);
+		if (path_list)
+		{
+			lbox_set_asldr (path_list, path_start, NULL);
+			lbox_update (path_list, NULL);
+			if (redraw) draw_object (property_window, ED4PATHLIST);
+			return;
+		}
+	}
+	max = max (0, path_count - ED4_PATH_ROWS);
+	if (path_start > max) path_start = max;
+	for (i = 0; i < ED4_PATH_ROWS; i++)
+		property_path_row_data (tree, i, path_start+i < path_count ? path_start+i : -1,
+		                        path_start+i == path_selected);
+	height = tree[ED4PATHBACK].ob_height;
+	tree[ED4PATHSLIDER].ob_height = path_count > ED4_PATH_ROWS ?
+		max (gl_hbox, (LONG)height * ED4_PATH_ROWS / path_count) : height;
+	y = max ? (LONG)(height-tree[ED4PATHSLIDER].ob_height)*path_start/max : 0;
+	tree[ED4PATHSLIDER].ob_y = y;
+	if (redraw && property_window && property_window->opened) draw_object (property_window, ED4PATHLIST);
+}
+
+PRIVATE VOID property_path_select (WORD index)
+{
+	if (index < 0 || index >= path_count) return;
+	path_selected = index;
+	if (path_selected < path_start) path_start = path_selected;
+	if (path_selected >= path_start+ED4_PATH_ROWS) path_start = path_selected-ED4_PATH_ROWS+1;
+	property_path_fields (property_window ? property_window->object : ed4_property_tree ());
+	if (path_list) lbox_ascroll_to (path_list, path_start, NULL, NULL);
+	property_path_list (property_window ? property_window->object : ed4_property_tree (), TRUE);
+	if (property_window && property_window->opened) draw_object (property_window, ED4PATHBOX);
+	property_path_preview (property_window, TRUE);
+}
+
+PRIVATE VOID property_path_scroll (WINDOWP window, WORD first)
+{
+	WORD max = max (0, path_count-ED4_PATH_ROWS);
+	if (first < 0) first = 0;
+	if (first > max) first = max;
+	path_start = first;
+	if (path_list) lbox_ascroll_to (path_list, first, NULL, NULL);
+	else if (window && window->opened)
+	{
+		property_path_list (window->object, TRUE);
+		draw_object (window, ED4PATHBACK);
+	}
+}
+
+PRIVATE VOID property_path_preview (WINDOWP window, BOOLEAN draw)
+{
+	RECT area;
+	SPACESTATP status;
+	ED4POINT *point;
+	if (!window || !window->object || !window->opened || path_mode != ED4_MOTION_PATH || !path_count) return;
+	point = &path_draft[path_selected];
+	objc_rect (window->object, ED4PATHCUBE, &area, FALSE);
+	area.x++; area.y++; area.w -= 2; area.h -= 2;
+	if (!path_preview)
+	{
+		path_preview = CreateSpaceDispobj (window, WUERFEL, 0, &area);
+		if (!path_preview) return;
+	}
+	status = &path_preview->status->space;
+	status->numpoints = 1; status->base = 0; status->line_width = 1;
+	status->arrows = status->numbers = FALSE;
+	status->crosshair[0] = status->display[0] = status->vol_line[0] = TRUE;
+	status->position[0].x = point->x; status->position[0].y = point->y; status->position[0].z = point->z;
+	status->volume[0] = point->volume; status->kneu = TRUE;
+	path_preview->set_work (path_preview, &area);
+	path_preview->new = TRUE;
+	if (draw && window->opened > 0) redraw_window (window, &area);
+}
+
+PRIVATE VOID property_path_draw (WINDOWP window)
+{
+	RECT area, saved = clip;
+	if (path_mode != ED4_MOTION_PATH || !path_count || !window || !window->object) return;
+	property_path_preview (window, FALSE);
+	if (!path_preview) return;
+	objc_rect (window->object, ED4PATHCUBE, &area, FALSE);
+	if (rc_intersect (&saved, &area))
+	{
+		set_clip (TRUE, &area);
+		path_preview->draw (path_preview);
+		path_preview->finished (path_preview);
+		set_clip (TRUE, &saved);
+	}
+}
+
+PRIVATE VOID property_path_time (WINDOWP window, WORD obj, LONG value)
+{
+	if (!path_count) return;
+	if (value < 0) value = 0;
+	path_draft[path_selected].time = value;
+	SetPTime (window->object, obj, value);
+	property_path_list (window->object, TRUE);
+	property_path_preview (window, TRUE);
+	draw_object (window, obj);
+}
+
+PRIVATE VOID property_path_value (WINDOWP window, WORD obj, LONG value)
+{
+	ED4POINT *point;
+	if (!path_count) return;
+	point = &path_draft[path_selected];
+	if (obj == ED4PATHX) point->x = max (-MAXKOOR, min (MAXKOOR, value));
+	if (obj == ED4PATHY) point->y = max (-MAXKOOR, min (MAXKOOR, value));
+	if (obj == ED4PATHZ) point->z = max (-MAXKOOR, min (MAXKOOR, value));
+	if (obj == ED4PATHV) point->volume = max (0, min (127, value));
+	if (obj == ED4PATHX) value = point->x;
+	if (obj == ED4PATHY) value = point->y;
+	if (obj == ED4PATHZ) value = point->z;
+	if (obj == ED4PATHV) value = point->volume;
+	SetPWord (window->object, obj, value);
+	property_path_list (window->object, TRUE);
+	property_path_preview (window, TRUE);
+	draw_object (window, obj);
+}
 /*** Sound-Objekt Handling ***********************************************************/
 
 PRIVATE SO_P PrevSO (SO_P event)
@@ -290,6 +528,7 @@ PRIVATE VOID DestroySO (SO_P event)
         } /* if next */
         
         /* Speicher freigeben */
+        ed4_path_release (event->path);
         mem_free (event);
     } /* if event */
 } /* DestroySO */
@@ -340,7 +579,7 @@ PRIVATE SO_P CopySO (SO_P dest, SO_P source)
     SO_P prev = dest->prev, next = dest->next;
     
     /* Info komplett kopieren */
-    *dest = *source;
+    ed4_cue_copy (dest, source);
     
     /* Verkettung wiederherstellen */
     dest->prev = prev;
@@ -385,9 +624,12 @@ PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename)
     FILE *file;
     STR128 header;
     LONG count, size, i, saved_next = 1;
-    BOOLEAN legacy;
+    BOOLEAN legacy, paths = FALSE;
     SOUNDOBJ data, temporary = {0};
     SO_P event, list, next;
+    WORD motion, n, j;
+    UBYTE record[12];
+    ED4POINT points[ED4_PATH_MAX];
     STAT_P status = module->status;
     if (!status || !status->cue_list) return TRUE;
     list = status->cue_list;
@@ -395,10 +637,11 @@ PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename)
     if (!file) return errno == ENOENT ? TRUE : (hndl_alert_obj (module, ERR_MFOPEN), FALSE);
     if (!fgets (header, sizeof (header), file)) goto invalid;
     legacy = strcmp (header, "ED4 CUE V1\n") == 0;
-    if (!legacy && strcmp (header, "ED4 CUE V2\n") != 0) goto invalid;
+    paths = strcmp (header, "ED4 CUE V3\n") == 0;
+    if (!legacy && !paths && strcmp (header, "ED4 CUE V2\n") != 0) goto invalid;
     if (fread (&count, sizeof (count), 1, file) != 1 ||
         fread (&size, sizeof (size), 1, file) != 1 || count < 0 || count > 10000 ||
-        size != (legacy ? sizeof (SOUNDOBJ) - sizeof (LONG) : sizeof (SOUNDOBJ)))
+        size != (legacy ? ED4_CUE_V2_SIZE - sizeof (LONG) : ED4_CUE_V2_SIZE))
         goto invalid;
     if (!legacy && (fread (&saved_next, sizeof (saved_next), 1, file) != 1 || saved_next < 1))
         goto invalid;
@@ -410,7 +653,34 @@ PRIVATE BOOLEAN load_cues (RTMCLASSP module, CONST CHAR *filename)
         if (fread (&data, size, 1, file) != 1) goto invalid;
         data.next = data.prev = NULL;
         data.active = FALSE;
+        if (paths)
+        {
+            if (fread (record, 1, 4, file) != 4) goto invalid;
+            motion = (record[0] << 8) | record[1];
+            n = (record[2] << 8) | record[3];
+            if (motion != ED4_MOTION_SPEED && motion != ED4_MOTION_PATH) goto invalid;
+            if (motion == ED4_MOTION_SPEED && n) goto invalid;
+            if (motion == ED4_MOTION_PATH && (n < 2 || n > ED4_PATH_MAX)) goto invalid;
+            for (j = 0; j < n; j++)
+            {
+                if (fread (record, 1, sizeof (record), file) != sizeof (record)) goto invalid;
+                points[j].time = ((LONG)record[0] << 24) | ((LONG)record[1] << 16) |
+                                  ((LONG)record[2] << 8) | record[3];
+                points[j].x = (WORD)((record[4] << 8) | record[5]);
+                points[j].y = (WORD)((record[6] << 8) | record[7]);
+                points[j].z = (WORD)((record[8] << 8) | record[9]);
+                points[j].volume = (record[10] << 8) | record[11];
+            }
+            if (motion == ED4_MOTION_PATH)
+            {
+                if (!ed4_path_valid (points, n)) goto invalid;
+                data.path = ed4_path_new (points, n);
+                if (!data.path) goto invalid;
+            }
+            data.motion = motion;
+        }
         event = CreateCopySO (&data);
+        ed4_path_release (data.path);
         if (!event) goto invalid;
         InsertSOByOwnTime (event, &temporary);
     }
@@ -434,9 +704,11 @@ PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
 {
     FILE *file = NULL;
     STR128 temporary;
-    LONG count, size = sizeof (SOUNDOBJ);
+    LONG count, size = ED4_CUE_V2_SIZE;
     SOUNDOBJ data;
     SO_P event, list;
+    UBYTE record[12];
+    WORD j;
     STAT_P status = module->status;
     if (!status || !status->cue_list) return TRUE;
     list = status->cue_list;
@@ -445,7 +717,7 @@ PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
     { hndl_alert_obj (module, ERR_MFWRITE); return FALSE; }
     file = fopen (temporary, "wb");
     if (!file) { hndl_alert_obj (module, ERR_MFOPEN); return FALSE; }
-    if (fputs ("ED4 CUE V2\n", file) == EOF ||
+    if (fputs ("ED4 CUE V3\n", file) == EOF ||
         fwrite (&count, sizeof (count), 1, file) != 1 ||
         fwrite (&size, sizeof (size), 1, file) != 1 ||
         fwrite (&next_sequence, sizeof (next_sequence), 1, file) != 1) goto failure;
@@ -454,7 +726,24 @@ PRIVATE BOOLEAN save_cues (RTMCLASSP module, CONST CHAR *filename)
         data = *event;
         data.next = data.prev = NULL;
         data.active = FALSE;
-        if (fwrite (&data, sizeof (data), 1, file) != 1) goto failure;
+        if (data.motion == ED4_MOTION_PATH && (!data.path || !ed4_path_valid (data.path->points, data.path->count)))
+            goto failure;
+        if (fwrite (&data, ED4_CUE_V2_SIZE, 1, file) != 1) goto failure;
+        record[0] = 0; record[1] = data.motion;
+        j = data.path ? data.path->count : 0;
+        record[2] = j >> 8; record[3] = j;
+        if (fwrite (record, 1, 4, file) != 4) goto failure;
+        for (j = 0; j < (data.path ? data.path->count : 0); j++)
+        {
+            ED4POINT *point = &data.path->points[j];
+            record[0] = point->time >> 24; record[1] = point->time >> 16;
+            record[2] = point->time >> 8; record[3] = point->time;
+            record[4] = point->x >> 8; record[5] = point->x;
+            record[6] = point->y >> 8; record[7] = point->y;
+            record[8] = point->z >> 8; record[9] = point->z;
+            record[10] = point->volume >> 8; record[11] = point->volume;
+            if (fwrite (record, 1, sizeof (record), file) != sizeof (record)) goto failure;
+        }
     }
     if (fclose (file) != 0) goto cleanup;
     if (!replace_file (filename, temporary)) goto cleanup;
@@ -557,6 +846,13 @@ PRIVATE VOID ComputeSOTimes (SO_P event)
     
     LONG duration;
     
+    if (event->motion == ED4_MOTION_PATH && event->path && event->path->count >= 2)
+    {
+        event->cue_time = event->path->points[0].time;
+        event->entry_time = event->path->points[0].time;
+        event->exit_time = event->path->points[event->path->count - 1].time;
+        return;
+    }
     duration = 2L * MAXKOOR / (event->speed.z ? abs(event->speed.z) : 1) * QUANT;
     event->entry_time = event->cue_time - duration/2;
     event->exit_time	= event->cue_time + duration/2;
@@ -1043,6 +1339,7 @@ PUBLIC PUF_INF *apply	(RTMCLASSP module, PUF_INF *event)
     WORD			signal = 1, z_cursor = status->z_cursor, 
     x, y, z, obj_signal, volume,
     *input_ch;
+    ED4POINT point;
     TRACK_SINGLE	*track 	= event->tracks->track;
     KOOR_SINGLE		*koor 	= event->koors->koor;
     VOL_SINGLE		*vol 		= event->volumes->volume;
@@ -1081,7 +1378,8 @@ PUBLIC PUF_INF *apply	(RTMCLASSP module, PUF_INF *event)
     object = header->next;
     while (object != header)
     {
-        if ((object->entry_time <= posit) && (object->exit_time >= posit))
+        if ((object->entry_time <= posit) && (object->exit_time >= posit) &&
+            (object->motion != ED4_MOTION_PATH || ed4_path_at (object->path, posit, &point)))
         {
             if ( !object->active)
             {
@@ -1105,12 +1403,18 @@ PUBLIC PUF_INF *apply	(RTMCLASSP module, PUF_INF *event)
             } /* if not active */
             
             /* Objekt-Position berechnen */
-            obj_quants = (posit - object->cue_time) / QUANT;
-            x = object->position[0].x + object->speed.x * obj_quants;
-            y = object->position[0].y + object->speed.y * obj_quants;
-            z = object->speed.z * obj_quants;
-            
-            volume = object->volume;
+            if (object->motion == ED4_MOTION_PATH)
+            {
+                x = point.x; y = point.y; z = point.z; volume = point.volume;
+            }
+            else
+            {
+                obj_quants = (posit - object->cue_time) / QUANT;
+                x = object->position[0].x + object->speed.x * obj_quants;
+                y = object->position[0].y + object->speed.y * obj_quants;
+                z = object->speed.z * obj_quants;
+                volume = object->volume;
+            }
             input_ch = object->input_ch;
             for (obj_signal = 0; obj_signal < MAXSIGNALS; obj_signal++)
             {
@@ -1135,6 +1439,12 @@ PUBLIC PUF_INF *apply	(RTMCLASSP module, PUF_INF *event)
                             koor[signal].koor.x 	= x + object->position[obj_signal].x;
                             koor[signal].koor.y 	= y + object->position[obj_signal].y;
                             koor[signal].koor.z 	= z + object->position[obj_signal].z;
+                        }
+                        if (object->motion == ED4_MOTION_PATH)
+                        {
+                            koor[signal].koor.x = max (-MAXKOOR, min (MAXKOOR, koor[signal].koor.x));
+                            koor[signal].koor.y = max (-MAXKOOR, min (MAXKOOR, koor[signal].koor.y));
+                            koor[signal].koor.z = max (-MAXKOOR, min (MAXKOOR, koor[signal].koor.z));
                         }
                         koor[signal].volume 	= volume;
                         vol[signal]				= volume;
@@ -1641,6 +1951,7 @@ PRIVATE VOID property_set (OBJECT *tree, SO_P event)
     WORD i;
     BOOLEAN draw = property_window && property_window->opened && property_window->object == tree;
     if (draw)
+    {
         for (i = 0; i <= EC4CUEOK; i++)
         {
             property_before[i][0] = 0;
@@ -1649,6 +1960,7 @@ PRIVATE VOID property_set (OBJECT *tree, SO_P event)
                 if (tree[i].ob_spec.tedinfo->te_ptext)
                     snprintf (property_before[i], sizeof (property_before[i]), "%s", tree[i].ob_spec.tedinfo->te_ptext);
         }
+    }
     snprintf (sequence_label, sizeof (sequence_label), "%ld", event->sequence);
     set_ptext (tree, EC4CUEID, sequence_label);
     SetPTime (tree, EC4CUETIME, event->cue_time);
@@ -1672,13 +1984,17 @@ PRIVATE VOID property_set (OBJECT *tree, SO_P event)
     SetPWord (tree, EC4CHANNEL, event->ev_ch);
     SetPWord (tree, EC4VELOCITY, event->ev_vel);
     SetPWord (tree, EC4PORT, event->ev_port);
+    property_path_show (tree);
     if (draw)
+    {
         for (i = 0; i <= EC4CUEOK; i++)
             if ((OB_TYPE (tree, i) == G_FTEXT || OB_TYPE (tree, i) == G_FBOXTEXT ||
                  OB_TYPE (tree, i) == G_TEXT || OB_TYPE (tree, i) == G_BOXTEXT) &&
                 tree[i].ob_spec.tedinfo->te_ptext &&
                 strcmp (property_before[i], tree[i].ob_spec.tedinfo->te_ptext) != 0)
                 draw_object (property_window, i);
+        draw_object (property_window, ED4PATHBOX);
+    }
 }
 
 PRIVATE VOID property_get (OBJECT *tree, SO_P event)
@@ -1718,6 +2034,117 @@ PRIVATE VOID property_get (OBJECT *tree, SO_P event)
         event->entry_time = event->exit_time;
         event->exit_time = swap;
     }
+    if (path_mode == ED4_MOTION_PATH) property_path_get (tree);
+}
+
+PRIVATE VOID property_original_set (SO_P event)
+{
+	ed4_cue_copy (&property_original, event);
+}
+
+PRIVATE VOID property_path_default (SO_P event)
+{
+	ED4POINT *a = &path_draft[0], *b = &path_draft[1];
+	LONG d;
+	memset (path_draft, 0, sizeof (path_draft));
+	a->time = event->entry_time >= 0 ? event->entry_time : 0;
+	b->time = event->exit_time > a->time ? event->exit_time : a->time + ED4_PATH_OFFSET;
+	d = (a->time - event->cue_time) / QUANT;
+	a->x = max (-MAXKOOR, min (MAXKOOR, event->position[0].x + event->speed.x * d));
+	a->y = max (-MAXKOOR, min (MAXKOOR, event->position[0].y + event->speed.y * d));
+	a->z = max (-MAXKOOR, min (MAXKOOR, event->speed.z * d));
+	d = (b->time - event->cue_time) / QUANT;
+	b->x = max (-MAXKOOR, min (MAXKOOR, event->position[0].x + event->speed.x * d));
+	b->y = max (-MAXKOOR, min (MAXKOOR, event->position[0].y + event->speed.y * d));
+	b->z = max (-MAXKOOR, min (MAXKOOR, event->speed.z * d));
+	a->volume = b->volume = max (0, min (127, event->volume));
+	path_count = 2; path_selected = 0; path_start = 0; path_invalid = FALSE;
+}
+
+PRIVATE VOID property_path_load (SO_P event)
+{
+	path_mode = event->motion;
+	path_count = event->path ? event->path->count : 0;
+	path_selected = path_start = 0; path_invalid = FALSE;
+	memset (path_draft, 0, sizeof (path_draft));
+	if (path_count) memcpy (path_draft, event->path->points, path_count * sizeof (ED4POINT));
+}
+
+PRIVATE VOID property_path_show (OBJECT *tree)
+{
+	WORD i;
+	if (!tree) return;
+	undo_state (tree, ED4PATHSPEED, SELECTED);
+	undo_state (tree, ED4PATHMODE, SELECTED);
+	do_state (tree, path_mode == ED4_MOTION_PATH ? ED4PATHMODE : ED4PATHSPEED, SELECTED);
+	if (path_mode == ED4_MOTION_PATH)
+	{
+		undo_state (tree, ED4PATHBOX, DISABLED);
+		for (i = ED4PATHHEAD; i <= ED4PATHLAST; i++) undo_state (tree, i, DISABLED);
+		for (i = EC4CUETIME; i <= EC4EXITTIME + 4; i++) do_state (tree, i, DISABLED);
+		do_state (tree, EC4VOLUME, DISABLED);
+		do_state (tree, EC4SPEEDX, DISABLED); do_state (tree, EC4SPEEDY, DISABLED); do_state (tree, EC4SPEEDZ, DISABLED);
+	}
+	else
+	{
+		for (i = ED4PATHHEAD; i <= ED4PATHLAST; i++) do_state (tree, i, DISABLED);
+		for (i = EC4CUETIME; i <= EC4EXITTIME + 4; i++) undo_state (tree, i, DISABLED);
+		undo_state (tree, EC4VOLUME, DISABLED);
+		undo_state (tree, EC4SPEEDX, DISABLED); undo_state (tree, EC4SPEEDY, DISABLED); undo_state (tree, EC4SPEEDZ, DISABLED);
+	}
+	if (path_selected < path_start) path_start = path_selected;
+	if (path_selected >= path_start+ED4_PATH_ROWS) path_start = path_selected-ED4_PATH_ROWS+1;
+	property_path_list (tree, FALSE);
+	property_path_fields (tree);
+	property_path_preview (property_window, FALSE);
+}
+
+PRIVATE VOID property_path_fields (OBJECT *tree)
+{
+	ED4POINT *point = path_count ? &path_draft[path_selected] : NULL;
+	if (!tree) return;
+	if (point)
+	{
+		SetPTime (tree, ED4PATHTIME, point->time);
+		SetPWord (tree, ED4PATHX, point->x); SetPWord (tree, ED4PATHY, point->y);
+		SetPWord (tree, ED4PATHZ, point->z); SetPWord (tree, ED4PATHV, point->volume);
+	}
+	else
+	{
+		SetPTime (tree, ED4PATHTIME, 0);
+		set_ptext (tree, ED4PATHX, ""); set_ptext (tree, ED4PATHY, "");
+		set_ptext (tree, ED4PATHZ, ""); set_ptext (tree, ED4PATHV, "");
+	}
+}
+
+PRIVATE BOOLEAN property_path_get (OBJECT *tree)
+{
+	ED4POINT *point;
+	LONG time;
+	WORD x, y, z, v;
+	if (path_mode != ED4_MOTION_PATH || !path_count) return TRUE;
+	point = &path_draft[path_selected];
+	GetPTime (tree, ED4PATHTIME, &time);
+	if (time < 0)
+		{ path_invalid = TRUE; return FALSE; }
+	GetPWord (tree, ED4PATHX, &x); GetPWord (tree, ED4PATHY, &y);
+	GetPWord (tree, ED4PATHZ, &z); GetPWord (tree, ED4PATHV, &v);
+	if (x < -MAXKOOR || x > MAXKOOR || y < -MAXKOOR || y > MAXKOOR ||
+	    z < -MAXKOOR || z > MAXKOOR || v < 0 || v > 127)
+		{ path_invalid = TRUE; return FALSE; }
+	point->time = time;
+	point->x = x; point->y = y; point->z = z; point->volume = v;
+	path_invalid = FALSE;
+	return TRUE;
+}
+
+PRIVATE BOOLEAN property_path_dirty (VOID)
+{
+	ED4PATH *path = property_event ? property_event->path : NULL;
+	if (path_mode != (property_event ? property_event->motion : ED4_MOTION_SPEED) || path_invalid) return TRUE;
+	if (path_mode != ED4_MOTION_PATH) return FALSE;
+	return !path || path_count != path->count ||
+	       (path_count && memcmp (path_draft, path->points, path_count * sizeof (ED4POINT)) != 0);
 }
 
 PRIVATE VOID property_select (SO_P event)
@@ -1725,7 +2152,8 @@ PRIVATE VOID property_select (SO_P event)
     if (!property_window || !event) return;
     if (property_event != event) cue_revision++;
     property_event = event;
-    property_original = *event;
+    property_original_set (event);
+    property_path_load (event);
     property_set (property_window->object, event);
 }
 
@@ -1781,8 +2209,9 @@ PRIVATE VOID property_store (BOOLEAN recall)
 {
     STAT_P status = property_module->status;
     SO_P target = property_target (property_target_id ());
-    SOUNDOBJ data;
+    SOUNDOBJ data = {0};
     LONG sequence;
+    ED4PATH *new_path = NULL;
     if (!target || target == status->cue_list || !property_event) return;
     if (target == property_event) { if (!recall) property_apply (); return; }
     if (recall)
@@ -1800,9 +2229,24 @@ PRIVATE VOID property_store (BOOLEAN recall)
     {
         data = *property_event;
         property_get (property_window->object, &data);
+        if (path_mode == ED4_MOTION_PATH)
+        {
+            if (path_invalid || !ed4_path_valid (path_draft, path_count))
+            {
+                open_alert ("[1][ED4: Path needs 2-64 ordered points.][OK][0|1|0|0][]");
+                return;
+            }
+            new_path = ed4_path_new (path_draft, path_count);
+            if (!new_path) { hndl_alert (ERR_NOMEMORY); return; }
+            data.path = new_path; data.motion = ED4_MOTION_PATH;
+            data.cue_time = path_draft[0].time;
+            data.entry_time = path_draft[0].time; data.exit_time = path_draft[path_count - 1].time;
+        }
+        else { data.path = NULL; data.motion = ED4_MOTION_SPEED; }
         sequence = target->sequence;
         RemoveSO (target);
         CopySO (target, &data);
+        ed4_path_release (new_path);
         target->sequence = sequence;
         InsertSOByOwnTime (target, status->cue_list);
         cue_revision++;
@@ -1813,30 +2257,63 @@ PRIVATE VOID property_store (BOOLEAN recall)
 
 PRIVATE BOOLEAN property_dirty (VOID)
 {
-    SOUNDOBJ original, edited;
+    SOUNDOBJ original = {0}, edited = {0};
     if (!property_window || !property_module || !property_event) return FALSE;
-    original = property_original;
-    edited = *property_event;
+    ed4_cue_copy (&original, &property_original);
+    ed4_cue_copy (&edited, property_event);
     property_get (property_window->object, &edited);
     original.next = original.prev = NULL;
     edited.next = edited.prev = NULL;
-    return memcmp (&original, &edited, sizeof (original)) != 0;
+    original.active = edited.active = FALSE;
+    {
+        BOOLEAN dirty = memcmp (&original, &edited, ED4_CUE_V2_SIZE) != 0 || property_path_dirty ();
+        ed4_path_release (original.path); ed4_path_release (edited.path);
+        return dirty;
+    }
 }
 
-PRIVATE VOID property_apply (VOID)
+PRIVATE BOOLEAN property_apply (VOID)
 {
-    SOUNDOBJ edited, old_times;
+    SOUNDOBJ edited = {0}, old_times = {0};
     STAT_P status;
-    if (!property_module || !property_window || !property_event) return;
+    ED4PATH *new_path = NULL;
+    if (!property_module || !property_window || !property_event) return FALSE;
     status = property_module->status;
-    if (property_event == status->cue_list) return;
-    if (!property_dirty ()) return;
-    edited = *property_event;
+    if (property_event == status->cue_list) return FALSE;
+    if (!property_dirty ()) return TRUE;
+    ed4_cue_copy (&edited, property_event);
     property_get (property_window->object, &edited);
-    old_times = property_original;
+    ed4_cue_copy (&old_times, &property_original);
     ComputeSOTimes (&old_times);
+    if (path_mode == ED4_MOTION_PATH)
+    {
+        if (path_invalid || !ed4_path_valid (path_draft, path_count))
+        {
+            open_alert ("[1][ED4: Path needs 2-64 ordered points.|Times must increase; X/Y/Z -63..63, volume 0..127.][OK][0|1|0|0][]");
+            ed4_path_release (edited.path); ed4_path_release (old_times.path);
+            return FALSE;
+        }
+        new_path = ed4_path_new (path_draft, path_count);
+        if (!new_path)
+        {
+            hndl_alert (ERR_NOMEMORY);
+            ed4_path_release (edited.path); ed4_path_release (old_times.path);
+            return FALSE;
+        }
+        ed4_path_release (edited.path);
+        edited.path = new_path;
+        edited.motion = ED4_MOTION_PATH;
+        edited.cue_time = path_draft[0].time;
+        edited.entry_time = path_draft[0].time;
+        edited.exit_time = path_draft[path_count - 1].time;
+    }
+    else
+    {
+        ed4_path_release (edited.path); edited.path = NULL; edited.motion = ED4_MOTION_SPEED;
+    }
     if ((edited.cue_time != property_original.cue_time ||
          edited.speed.z != property_original.speed.z) &&
+        edited.motion == ED4_MOTION_SPEED &&
         edited.entry_time == property_original.entry_time &&
         edited.exit_time == property_original.exit_time)
     {
@@ -1845,10 +2322,12 @@ PRIVATE VOID property_apply (VOID)
     RemoveSO (property_event);
     CopySO (property_event, &edited);
     InsertSOByOwnTime (property_event, status->cue_list);
-    property_original = *property_event;
+    property_original_set (property_event);
+    ed4_path_release (edited.path); ed4_path_release (old_times.path);
     cue_revision++;
     status->new = status->midi_new = TRUE;
     if (property_module->window) property_module->window->milli = 1;
+    return TRUE;
 }
 
 PRIVATE BOOLEAN property_check_close (WINDOWP window, WORD action)
@@ -1857,8 +2336,12 @@ PRIVATE BOOLEAN property_check_close (WINDOWP window, WORD action)
     if ((action & 0xff) != DO_CLOSE || !property_dirty ()) return TRUE;
     choice = open_alert ("[2][ED4: Sound object was changed.|Apply, discard or keep editing?]"
                          "[Apply&close|Discard|Keep editing][0|1|3|0][]");
-    if (choice == 1) property_apply ();
-    else if (choice == 2) property_set (property_window->object, &property_original);
+    if (choice == 1) return property_apply ();
+    else if (choice == 2)
+    {
+        property_path_load (&property_original);
+        property_set (property_window->object, &property_original);
+    }
     else return FALSE;
     return TRUE;
 }
@@ -1867,6 +2350,10 @@ PRIVATE VOID property_close (WINDOWP window)
 {
     STAT_P status = property_module ? property_module->status : NULL;
     if (status) status->property_open = FALSE;
+    ed4_path_release (property_original.path);
+    property_original.path = NULL;
+    if (path_list) { lbox_delete (path_list); path_list = NULL; }
+    if (path_preview) { path_preview->delete (path_preview); path_preview = NULL; }
     cue_revision++;
     if (property_close_previous) property_close_previous (window);
 }
@@ -1897,14 +2384,63 @@ PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
 {
     STAT_P status = property_module->status;
     SO_P next;
+    WORD row, obj = window->exit_obj;
+    row = property_path_row (obj);
+    if (row >= 0 && path_mode == ED4_MOTION_PATH)
+    {
+        if (!property_path_get (window->object)) { beep (); return; }
+        if (path_list)
+        {
+            lbox_do (path_list, ED4_PATH_ROW(row) | (mk->breturn == 2 ? 0x8000 : 0));
+            path_start = lbox_get_afirst (path_list);
+        }
+        else if (path_start+row < path_count)
+        {
+            property_path_select (path_start+row);
+            draw_object (window, ED4PATHBOX);
+        }
+        return;
+    }
+    if (obj >= ED4PATHUP && obj <= ED4PATHSLIDER && path_mode == ED4_MOTION_PATH)
+    {
+        if (path_list)
+        {
+            lbox_do (path_list, obj);
+            path_start = lbox_get_afirst (path_list);
+        }
+        else if (obj == ED4PATHUP) property_path_scroll (window, path_start-1);
+        else if (obj == ED4PATHDOWN) property_path_scroll (window, path_start+1);
+        else if (obj == ED4PATHBACK)
+        {
+            RECT r;
+            objc_rect (window->object, ED4PATHSLIDER, &r, FALSE);
+            property_path_scroll (window, path_start + (mk->moy < r.y ? -ED4_PATH_ROWS : ED4_PATH_ROWS));
+        }
+        else if (obj == ED4PATHSLIDER)
+            property_path_scroll (window, (LONG)max (0,path_count-ED4_PATH_ROWS) *
+                                  graf_slidebox (window->object, ED4PATHBACK, ED4PATHSLIDER, 1) / 1000);
+        return;
+    }
+    if (obj >= ED4PATHTIMEH && obj <= ED4PATHTIMEMS && path_mode == ED4_MOTION_PATH)
+    {
+        ClickTimeField (window, ED4PATHTIME, mk, 0, 0, property_path_time);
+        return;
+    }
+    if (obj >= ED4PATHX && obj <= ED4PATHV && path_mode == ED4_MOTION_PATH)
+    {
+        ClickValueField (window, obj, mk, obj == ED4PATHV ? 0 : -MAXKOOR,
+                         obj == ED4PATHV ? 127 : MAXKOOR, property_path_value);
+        return;
+    }
     switch (window->exit_obj)
     {
         case EC4CUEOK:
-            property_apply ();
+            if (!property_apply ()) break;
             window->flags &= ~WI_DLCLOSE;
             property_set (window->object, &property_original);
             break;
         case EC4CUECANCEL:
+            property_path_load (&property_original);
             property_set (window->object, &property_original);
             window->flags &= ~WI_DLCLOSE;
             break;
@@ -1916,7 +2452,7 @@ PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
         case EC4CUERECALL: property_store (TRUE); break;
         case EC4CUELAST: property_edge (TRUE); break;
         case EC4CUEINSERT:
-            property_apply ();
+            if (!property_apply ()) break;
             next = CreateCopySO (property_event);
             if (next) { next->sequence = 0; InsertSOByOwnTime (next, status->cue_list); property_select (next); }
             break;
@@ -1936,6 +2472,59 @@ PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
         case EC4TEST:
             property_test ();
             break;
+        case ED4PATHSPEED:
+        case ED4PATHMODE:
+            if (path_mode == ED4_MOTION_PATH) property_path_get (window->object);
+            path_mode = window->exit_obj == ED4PATHMODE ? ED4_MOTION_PATH : ED4_MOTION_SPEED;
+            if (path_mode == ED4_MOTION_PATH && !path_count) property_path_default (property_event);
+            property_path_show (window->object);
+            break;
+        case ED4PATHADD: case ED4PATHINSERT: case ED4PATHDELETE: case ED4PATHPREV: case ED4PATHNEXT:
+            if (path_mode != ED4_MOTION_PATH) break;
+            if (!property_path_get (window->object)) { beep (); break; }
+            if (window->exit_obj == ED4PATHPREV && path_selected > 0) path_selected--;
+            if (window->exit_obj == ED4PATHNEXT && path_selected + 1 < path_count) path_selected++;
+            if (window->exit_obj == ED4PATHADD || window->exit_obj == ED4PATHINSERT)
+            {
+                WORD i, index = window->exit_obj == ED4PATHADD ? path_count : path_selected;
+                LONG time, shift;
+                if (path_count >= ED4_PATH_MAX) { beep (); break; }
+                if (index == 0)
+                {
+                    time = path_count && path_draft[0].time >= ED4_PATH_OFFSET ?
+                           path_draft[0].time - ED4_PATH_OFFSET : 0;
+                    if (path_count && path_draft[0].time < ED4_PATH_OFFSET)
+                    {
+                        shift = ED4_PATH_OFFSET - path_draft[0].time;
+                        for (i = 0; i < path_count; i++) path_draft[i].time += shift;
+                    }
+                }
+                else if (index == path_count)
+                    time = path_count ? path_draft[index - 1].time + ED4_PATH_OFFSET : 0;
+                else
+                {
+                    time = path_draft[index - 1].time + ED4_PATH_OFFSET;
+                    if (time >= path_draft[index].time)
+                    {
+                        shift = time + ED4_PATH_OFFSET - path_draft[index].time;
+                        for (i = index; i < path_count; i++) path_draft[i].time += shift;
+                    }
+                }
+                for (i = path_count; i > index; i--) path_draft[i] = path_draft[i - 1];
+                if (path_count) path_draft[index] = path_draft[index ? index - 1 : 0];
+                else memset (&path_draft[index], 0, sizeof (ED4POINT));
+                path_draft[index].time = time;
+                path_count++; path_selected = index;
+            }
+            if (window->exit_obj == ED4PATHDELETE && path_count > 2)
+            {
+                WORD i;
+                for (i = path_selected; i + 1 < path_count; i++) path_draft[i] = path_draft[i + 1];
+                path_count--;
+                if (path_selected >= path_count) path_selected = path_count - 1;
+            }
+            property_path_show (window->object);
+            break;
         default:
             if (window->edit_obj == EC4CUEID && mk->scan_code == RETURN)
             {
@@ -1953,7 +2542,9 @@ PRIVATE VOID property_click (WINDOWP window, MKINFO *mk)
     if (window->opened > 0 && window->exit_obj > 0)
     {
         undo_state (window->object, window->exit_obj, SELECTED);
-        draw_object (window, window->exit_obj);
+        if (window->exit_obj >= ED4PATHBOX && window->exit_obj <= ED4PATHLAST)
+            draw_object (window, ED4PATHBOX);
+        else draw_object (window, window->exit_obj);
     }
 }
 
@@ -1985,6 +2576,7 @@ PRIVATE VOID property_open_at (WINDOWP refwindow, SO_P requested)
         property_window = crt_dialog (tree, NULL, CLASS_ED4, "ED4 Sound Object", WI_MODELESS);
         if (!property_window) return;
         property_window->click = property_click;
+        property_window->draw = property_path_draw;
         property_window->test = property_check_close;
         property_window->showhelp = showhelp_obj;
         property_close_previous = property_window->close;
@@ -2009,6 +2601,7 @@ PRIVATE VOID property_open_at (WINDOWP refwindow, SO_P requested)
     property_window->edit_inx = NIL;
     status->property_open = TRUE;
     if (!open_window (property_window)) hndl_alert (ERR_NOOPEN);
+    property_path_list (tree, TRUE);
 }
 
 PRIVATE VOID property_open (WINDOWP refwindow) { property_open_at (refwindow, NULL); }
@@ -2281,10 +2874,7 @@ PRIVATE VOID wi_start_mod (WINDOWP window)
             else
             {
                 /* H”he fr Texte berechnen */
-                a = dispobj->work;
-                a.y = window->scroll.h - gl_hbox;
-                a.w = window->scroll.w;
-                a.h = gl_hbox;
+                ed4_text_work (window, &a);
                 dispobj->set_work (dispobj, &a);
             } /* else */
             
@@ -2439,25 +3029,27 @@ PUBLIC WINDOWP crt_mod (OBJECT *obj, OBJECT *menu, WORD icon)
     return (window);                      /* Fenster zurckgeben */
 } /* crt_mod */
 
-PRIVATE VOID create_displayobs (WINDOWP window)
+PRIVATE VOID ed4_text_work (WINDOWP window, RECT *area)
 {	
-    WORD		h = gl_hbox;
+    WORD		w, h;
+    TextCellSize (&w, &h);
+    h++;
+    area->x = 2;
+    area->y = window->scroll.h - h - 1;
+    area->h = h;
+    area->w = window->scroll.w - 3;
+}
+
+PRIVATE VOID create_displayobs (WINDOWP window)
+{
     DISPOBJP text;
     RECT		a;
-    
-    if (window->work.h > 400)
-        h = 16;
-    else
-        h = 8;
     
     /* 3D-Raum */
     CrtED4SpaceDOInsert (window, WUERFEL, 0, &window->scroll);
     
-    a.x = 0;
-    a.y = window->scroll.h - h;
-    a.h = h;
-    a.w = window->scroll.w;
-    text = CreateTextDispobj (window, TextNormal, TextClear, &a, VAR_ED4_PRESEL_INPUT, "Input: %ld");
+    ed4_text_work (window, &a);
+    text = CreateTextDispobj (window, TextNormal, TextClear | TextFrame | TextDividers, &a, VAR_ED4_PRESEL_INPUT, "Input: %ld");
     if (!text) return;
     text->set_text (text, 1, " X: %ld");
     text->set_var (text, 1, VAR_ED4_PRESEL_POSX, FALSE);

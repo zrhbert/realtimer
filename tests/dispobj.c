@@ -16,6 +16,7 @@ static LONG test_space_var_get_value (RTMCLASSP module, UWORD variable);
 static RECT test_visible_space;
 static BOOLEAN test_space_rects;
 static WORD test_tracks[MAXSIGNALS], test_outputs[MAXSIGNALS];
+static WORD space_pixel (WORD x, WORD y);
 
 static LONG test_space_var_get_value (RTMCLASSP module, UWORD variable)
 {
@@ -52,6 +53,105 @@ static int test_variable_mask (FILE *out)
 		return 1;
 	}
 	return 0;
+}
+
+static int test_text_frames (FILE *out)
+{
+	WORD work_in[11], work_out[57], width, height, cell_w, cell_h, i, old_handle = vdi_handle, old_colors = colors;
+	RECT clear = {90, 90, 100, 40}, first = {100, 100, 30, 15}, second = {130, 100, 30, 15};
+	RECT glyph = {100, 120, 15, 8};
+	DISPOBJP plain, framed, adjacent;
+	int failures = 0;
+	if (appl_init () < 0) return 1;
+	vdi_handle = graf_handle (&width, &height, &cell_w, &cell_h);
+	for (i = 0; i < 10; i++) work_in[i] = 1;
+	work_in[10] = RC;
+	v_opnvwk (work_in, &vdi_handle, work_out);
+	colors = work_out[13];
+	TextCellSizeMode (TRUE, &cell_w, &cell_h);
+	glyph.h = cell_h + 1;
+	plain = CreateTextDispobj (NULL, TextNormal, TextScreen, &first, 0, "");
+	framed = CreateTextDispobj (NULL, TextNormal, TextScreen | TextFrame, &first, 0, "");
+	adjacent = CreateTextDispobj (NULL, TextNormal, TextScreen | TextFrame | TextClear, &second, 0, "");
+	if (!plain || !framed || !adjacent)
+		{ fputs ("FAIL creating text frame regression objects\n", out); failures++; }
+	else
+	{
+		clr_area (&clear);
+		plain->draw (plain);
+		if (space_pixel (99, 99) != WHITE || space_pixel (129, 99) != WHITE)
+		{ fputs ("FAIL plain text objects do not draw frames\n", out); failures++; }
+		framed->draw (framed);
+		if (space_pixel (99, 99) != BLACK || space_pixel (129, 99) != BLACK ||
+		    space_pixel (99, 114) != BLACK || space_pixel (129, 114) != BLACK ||
+		    space_pixel (110, 100) != WHITE)
+		{ fputs ("FAIL text frames draw only their outline\n", out); failures++; }
+		adjacent->draw (adjacent);
+		if (space_pixel (129, 99) != BLACK || space_pixel (129, 114) != BLACK ||
+		    space_pixel (159, 99) != BLACK || space_pixel (159, 114) != BLACK ||
+		    space_pixel (140, 100) != WHITE)
+		{ fputs ("FAIL adjacent text frames share boundaries after a clear\n", out); failures++; }
+	}
+	if (plain) plain->delete (plain);
+	if (framed) framed->delete (framed);
+	if (adjacent) adjacent->delete (adjacent);
+	framed = CreateTextDispobj (NULL, TextNormal, TextScreen | TextFrame | TextSmall, &glyph, 0, "0");
+	if (framed)
+	{
+		WORD x, y, ink = 0;
+		clr_area (&clear);
+		framed->start (framed);
+		framed->draw (framed);
+		for (y = 120; y < 120 + glyph.h - 1; y++)
+			for (x = 100; x < 107; x++)
+				if (space_pixel (x, y) == BLACK) ink++;
+		if (space_pixel (100, 119) != BLACK || space_pixel (100, 120 + glyph.h - 1) != BLACK ||
+		    !ink || space_pixel (105, 120 + glyph.h - 2) != WHITE)
+		{ fprintf (out, "FAIL text frame leaves a pixel between glyphs and bottom border (%d %d %d %d)\n",
+		           space_pixel (100,119), space_pixel (100,120 + glyph.h - 1), ink, space_pixel (105,120 + glyph.h - 2)); failures++; }
+		framed->delete (framed);
+	}
+	framed = CreateTextDispobj (NULL, TextNormal, TextScreen | TextFrame | TextDividers | TextSmall, &first, 0, "A");
+	if (framed)
+	{
+		WORD attributes[10], x;
+		framed->set_text (framed, 1, " B");
+		clr_area (&clear);
+		framed->start (framed);
+		framed->draw (framed);
+		vqt_attributes (vdi_handle, attributes);
+		x = 100 + attributes[6] + attributes[6] / 2;
+		if (space_pixel (x, 103) != BLACK || space_pixel (x, 110) != BLACK)
+		{ fprintf (out, "FAIL ED4 text dividers run between fields and join frame edges (%d %d %d)\n",
+		           x, space_pixel (x,103), space_pixel (x,110)); failures++; }
+		framed->delete (framed);
+	}
+	plain = CreateTextDispobj (NULL, TextNormal, TextScreen | TextSmall, &glyph, 0, "0");
+	framed = CreateTextDispobj (NULL, TextNormal, TextScreen | TextSmall | TextPad, &glyph, 0, "0");
+	if (plain && framed)
+	{
+		WORD x, y, normal = -1, padded = -1;
+		clr_area (&clear);
+		plain->start (plain); plain->draw (plain);
+		for (x = 100; x < 115 && normal < 0; x++)
+			for (y = 120; y < 120 + glyph.h - 1; y++)
+				if (space_pixel (x, y) == BLACK) { normal = x; break; }
+		clr_area (&clear);
+		framed->start (framed); framed->draw (framed);
+		for (x = 100; x < 115 && padded < 0; x++)
+			for (y = 120; y < 120 + glyph.h - 1; y++)
+				if (space_pixel (x, y) == BLACK) { padded = x; break; }
+		if (normal < 0 || padded != normal + TEXT_PAD)
+		{ fprintf (out, "FAIL text padding moves glyphs three pixels to the right (%d %d)\n",
+		           normal, padded); failures++; }
+	}
+	if (plain) plain->delete (plain);
+	if (framed) framed->delete (framed);
+	v_clsvwk (vdi_handle);
+	vdi_handle = old_handle;
+	colors = old_colors;
+	appl_exit ();
+	return failures;
 }
 
 static int test_signal_colors (FILE *out)
@@ -988,6 +1088,7 @@ int test_dispobj (FILE *out)
 
 	failures += test_variable_mask (out);
 	failures += test_signal_colors (out);
+	failures += test_text_frames (out);
 	for (i = 0; i < 800; i++) xwin[i] = ywin[i] = 30000;
 	for (i = 0; i < 400; i++)
 	{

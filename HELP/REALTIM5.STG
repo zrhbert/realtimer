@@ -422,7 +422,10 @@ system 1. The columns are:
 - CMI: CMI input of the signal (VAR_CMI_SIGNAL1 to 8), rows 1-8 only.
 
 KOO switches to the small font when its window cannot fit the full table
-vertically with the large font, and switches back when made taller.
+vertically with the large font, and switches back when made taller. Thin
+frames group the numeric cells; column headings and row labels stay unframed.
+Signal IDs have extra space on both sides, and SysVAR values use balanced
+horizontal padding.
 
 Below the signal table, KOO shows the PanBr and PanPos rows (channel pairs
 1-2 to 7-8) and the QuadBr and QuadPos rows (channel groups 1-4 and 5-8).
@@ -493,7 +496,8 @@ it with ED4-Mod > ED4 4D Editor (Ctrl+J); only one ED4 exists. The window
 shows the room with a crosshair for each active object signal; while TRA
 record is on, the running guide point is shown as well. The bottom line
 shows the presets for the next object: Input, X, Y, Vol, Usr-Spd and
-Obj-Spd. ED4 does not update Input and Obj-Spd.
+Obj-Spd, grouped in a thin frame with dividers between fields. ED4 does not
+update Input and Obj-Spd.
 
 Event > Neu or Insert creates a sound object at the current transport
 position. Delete removes the latest object at or before that position;
@@ -510,6 +514,21 @@ values to the indicated ID and Recall copies from it; Insert adds a copy
 and Delete removes the object. ED4 runs beside PUF rather than feeding
 it; see @{PUFED4 link PUFED4}. How objects are created and moved is described
 in @{ED4OBJ link ED4OBJ}.
+
+Motion can be Speed (the default) or Path. The path panel beside the
+editor, or below it on smaller screens, has a point list and Time/X/Y/Z/V
+fields; Add, Insert, Delete, Previous and Next edit the points. Apply saves
+the whole object. A path has 2-64 points with increasing times. Add and
+Insert default to one second after the previous point; Insert makes room
+when needed by shifting later times. Manually duplicated times are rejected
+without discarding edits. The first and last times become Entry and Exit;
+the trigger fires at the first point.
+The list shows separate columns and scrolls; WDIALOG supplies the native
+listbox when available, with a built-in fallback. Click the time's hour,
+minute, second or millisecond field like TRA's Pos: left decreases, right
+increases, and double-click opens the time editor. X/Y/Z and volume use
+the same left/right click behavior as GMI values. The cube beside the
+MIDI controls shows the selected point's XYZ crosshairs and volume line.
 
 Window menu: Info > Setups (Alt+S) and Info anzeigen (Ctrl+I); Event >
 Neu, Edit, L”schen, Alle l”schen; Raumform with Alt shortcuts T, R, O, W,
@@ -567,7 +586,9 @@ The heading above the rows shows the columns:
 
 Click a row to select it; double-click to open it in the shared ED4
 editor (only when ED4 exists). The current selection is highlighted. The
-list is refreshed when the cue data changes.
+list is refreshed when the cue data changes. Path cues show their point
+count; selecting one displays its points below the list. Up/Down scrolls
+the point list; double-click opens the editor.
 
 Window menu: Info > Info anzeigen (Ctrl+I); Event > Neu (Insert), Edit
 (Ctrl+E), L”schen (Delete) and Alle l”schen (the menu shows Alt+Delete;
@@ -615,6 +636,13 @@ trigger key/velocity/channel/port. Moving the cue moves the Z = 0
 crossing; editing entry/exit shortens or extends the active stretch
 without changing Z at a given time. Objects are re-sorted by cue time.
 To capture a live gesture over time, record it in @{PUF link PUF}.
+
+Path mode instead stores explicit XYZ and volume points. It interpolates
+linearly between points on the 125 ms playback grid; an off-grid point is
+evaluated at the next tick. The object is inactive before the first and
+after the last point. X/Y/Z and volume are clipped to -63..63 and 0..127;
+signal 2-8 offsets still apply. A new path starts from the existing speed
+trajectory. Cue files retain V1/V2 compatibility and use V3 for paths.
 
 Related: @{ED4 link ED4}, @{EC4 link EC4}, @{MAE link MAE}, @{MAA link MAA}, @{PUFED4 link PUFED4}.
 @endnode

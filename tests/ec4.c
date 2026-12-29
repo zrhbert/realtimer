@@ -42,9 +42,12 @@ int test_ec4 (FILE *out)
 	RECT row = {10, 20, 100, 16};
 	RECT row_header;
 	int failures = 0;
+	ED4POINT points[2] = {{1000,-40,0,-40,0},{5000,40,20,40,127}};
+	WORD old_hbox = gl_hbox;
 
 	module.status = &status;
 	window.module = &module;
+	if (!gl_hbox) gl_hbox = 8;
 	window.scroll.x = 10; window.scroll.y = 20;
 	window.scroll.w = 200; window.scroll.h = 160;
 	if ((KIND & INFO) || (KIND & FULLER) == 0)
@@ -64,7 +67,9 @@ int test_ec4 (FILE *out)
 	first.next = &second; first.prev = &header; first.cue_time = 125;
 	second.next = &header; second.prev = &first; second.cue_time = 250;
 	first.sequence = 1; second.sequence = 2;
+	first.motion = ED4_MOTION_PATH; first.path = ed4_path_new (points, 2);
 	status.event = header;
+	status.num_events = 2;
 	if (GetNumEvents (&module) != 2)
 	{
 		fputs ("FAIL EC4 excludes ED4's sentinel from the displayed count\n", out);
@@ -95,6 +100,9 @@ int test_ec4 (FILE *out)
 	{
 		object->set_uni (object, DOUniSOEvent, (LONG)&first);
 		object->set_uni (object, DOUniSOSelected, TRUE);
+		object->start (object);
+		if (!strstr (object->status->sound.text, "Path 2"))
+		{ fputs ("FAIL EC4 path cue summary shows its point count\n", out); failures++; }
 		if (!object->status->sound.selected)
 		{
 			fputs ("FAIL EC4 marks the current editor cue for inversion\n", out);
@@ -107,6 +115,15 @@ int test_ec4 (FILE *out)
 		{
 			fputs ("FAIL EC4 single click must select without opening the cue editor\n", out);
 			failures++;
+		}
+		{
+			WORD rows = ec4_point_rows (&window, &status);
+			WORD footer = ec4_footer_top (&window, &status, rows);
+			RECT cue;
+			ComputeWorkDO (&window, 1, &cue);
+			if (rows != 2 || cue.h <= 0 || cue.y + cue.h > footer ||
+			    footer <= cue.y + cue.h)
+			{ fputs ("FAIL EC4 path footer overlaps cue rows or reserves unused point rows\n", out); failures++; }
 		}
 		click.breturn = 2;
 		wi_click_mod (&window, &click);
@@ -139,6 +156,10 @@ int test_ec4 (FILE *out)
 		object->delete (object);
 		list_empty (window.dispobjs);
 	}
+	ed4_path_release (status.selected_event.path);
+	ed4_path_release (status.event.path);
+	ed4_path_release (first.path);
+	status.selected_event.path = status.event.path = first.path = NULL;
 	list_destroy (window.dispobjs);
 	if (calls != 4)
 	{
@@ -146,5 +167,6 @@ int test_ec4 (FILE *out)
 		failures++;
 	}
 	ed4_module = previous;
+	gl_hbox = old_hbox;
 	return failures;
 }

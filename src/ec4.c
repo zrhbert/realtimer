@@ -79,6 +79,7 @@ typedef struct status
 	SOUNDOBJ	event;
 	SOUNDOBJ	selected_event;
 	BOOLEAN		has_selection;
+	WORD		point_offset;
 	WORD		num_events;					/* Anzahl der Events im Fenster */
 	RTMCLASSP	refmodule;				/* Das Bezugsmodul */
 	LONG revision;
@@ -132,6 +133,7 @@ PRIVATE BOOLEAN term_rsc	_((VOID));
 PRIVATE WORD ComputeNumDO (WINDOWP window);
 PRIVATE VOID ComputeWorkDO (WINDOWP window, WORD obj_num, RECT *work);
 PRIVATE VOID create_displayobs (WINDOWP window);
+PRIVATE WORD ec4_point_rows (WINDOWP window, STAT_P status);
 
 PRIVATE VOID    	get_dbox_editor	(RTMCLASSP module);
 PRIVATE VOID    	set_dbox_editor	(RTMCLASSP module);
@@ -371,7 +373,7 @@ PUBLIC VOID	GetFirstEvent (RTMCLASSP module)
 	ed4_module->message (ed4_module, GET_FIRST_EVENT, &msg);
 
 	/* Copy Event Info */
-	if (msg.out1) status->event = *msg.out1;
+	if (msg.out1) ed4_cue_copy (&status->event, msg.out1);
 
 } /* GetFirstEvent */
 
@@ -387,7 +389,7 @@ PUBLIC VOID	GetPrevEvent (RTMCLASSP module)
 	ed4_module->message (ed4_module, GET_PREV_EVENT, &msg);
 
 	/* Copy Event Info */
-	if (msg.out1) status->event = *msg.out1;
+	if (msg.out1) ed4_cue_copy (&status->event, msg.out1);
 
 } /* GetPrevEvent */
 
@@ -403,7 +405,7 @@ PUBLIC VOID	GetNextEvent (RTMCLASSP module)
 	ed4_module->message (ed4_module, GET_NEXT_EVENT, &msg);
 
 	/* Copy Event Info */
-	if (msg.out1) status->event = *msg.out1;
+	if (msg.out1) ed4_cue_copy (&status->event, msg.out1);
 
 } /* GetNextEvent */
 
@@ -532,14 +534,32 @@ PRIVATE VOID wi_click_mod (WINDOWP window, MKINFO *mk)
 	{
 		soundstatus = (SOSTATP)dispobj->status;
 		if (!soundstatus->event.sequence && !soundstatus->event.cue_time) return;
-		status->selected_event = soundstatus->event;
+		if (status->selected_event.sequence != soundstatus->event.sequence) status->point_offset = 0;
+		ed4_cue_copy (&status->selected_event, &soundstatus->event);
 		status->has_selection = TRUE;
 		status->new = TRUE;
 		redraw_window (window, &window->scroll);
 		if (mk->breturn == 2 && ed4_module) deditor (window);
 	} /* if found */
+	else if (status->has_selection && status->selected_event.path)
+	{
+		status->has_selection = FALSE; status->point_offset = 0; status->new = TRUE;
+		redraw_window (window, &window->scroll);
+	}
 	
 } /* wi_click_mod */
+
+PRIVATE VOID destroy_ec4 (RTMCLASSP module)
+{
+	STAT_P status = module->status;
+	if (status)
+	{
+		ed4_path_release (status->event.path);
+		ed4_path_release (status->selected_event.path);
+		status->event.path = status->selected_event.path = NULL;
+	}
+	destroy_obj (module);
+}
 
 PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 {
@@ -569,6 +589,15 @@ PRIVATE VOID handle_menu_mod (WINDOWP window, WORD title, WORD item)
 PRIVATE BOOLEAN wi_key_mod (WINDOWP window, MKINFO *mk)
 {
 	BOOLEAN handled = FALSE;
+	STAT_P status = Status(window);
+	if (status->has_selection && status->selected_event.path &&
+	    (mk->scan_code == UP || mk->scan_code == DOWN))
+	{
+		WORD max = max (0, status->selected_event.path->count - ec4_point_rows (window, status));
+		if (mk->scan_code == UP && status->point_offset) status->point_offset--;
+		if (mk->scan_code == DOWN && status->point_offset < max) status->point_offset++;
+		status->new = TRUE; redraw_window (window, &window->scroll); return TRUE;
+	}
 	if (mk->scan_code == INSERT) { handle_menu_mod (window, MEC4EVENTS, MEC4NEW); handled = TRUE; }
 	else if (mk->scan_code == DELETE)
 		{ handle_menu_mod (window, MEC4EVENTS, mk->ctrl ? MEC4ALLDEL : MEC4DEL); handled = TRUE; }
@@ -579,6 +608,23 @@ PRIVATE VOID wi_close_mod (WINDOWP window)
 {
 	window->milli = 0;
 	Status(window)->new = TRUE;
+}
+
+PRIVATE WORD ec4_point_rows (WINDOWP window, STAT_P status)
+{
+	WORD available;
+	if (!status->has_selection || !status->selected_event.path || gl_hbox <= 0) return 0;
+	available = window->scroll.h / gl_hbox - 3;
+	return max (0, min (status->selected_event.path->count, min (4, available)));
+}
+
+PRIVATE WORD ec4_footer_top (WINDOWP window, STAT_P status, WORD rows)
+{
+	WORD desired, bottom;
+	if (!rows || gl_hbox <= 0) return window->scroll.y + window->scroll.h;
+	desired = window->scroll.y + (LONG)(status->num_events + 2) * gl_hbox;
+	bottom = window->scroll.y + window->scroll.h - (LONG)(rows + 1) * gl_hbox;
+	return min (desired, bottom);
 }
 
 /*****************************************************************************/
@@ -604,6 +650,33 @@ PRIVATE VOID wi_draw_mod (WINDOWP window)
 			text_default (vdi_handle);
 			v_gtext (vdi_handle, area.x, area.y, window->info);
 			set_clip (TRUE, &saved);
+		}
+	}
+	if (status->has_selection && status->selected_event.path)
+	{
+		ED4PATH *path = status->selected_event.path;
+		WORD rows = ec4_point_rows (window, status), i;
+		RECT area = window->scroll, saved = clip;
+		CHAR text[100];
+		if (rows > 0)
+		{
+			area.y = ec4_footer_top (window, status, rows);
+			area.h = (rows + 1) * gl_hbox;
+			if (rc_intersect (&clip, &area))
+			{
+				set_clip (TRUE, &area); clr_area (&area); text_default (vdi_handle);
+				snprintf (text, sizeof (text), "Path %d points (Up/Down) - double-click to edit", path->count);
+				v_gtext (vdi_handle, area.x, area.y, text);
+				for (i = 0; i < rows && status->point_offset + i < path->count; i++)
+				{
+					ED4POINT *point = &path->points[status->point_offset+i];
+					snprintf (text, sizeof (text), "%2d  %02ld:%02ld:%02ld:%03ld  X %3d Y %3d Z %3d V %3d",
+					          status->point_offset+i+1, point->time/3600000L, (point->time/60000L)%60,
+					          (point->time/1000L)%60, point->time%1000L, point->x, point->y, point->z, point->volume);
+					v_gtext (vdi_handle, area.x, area.y+(i+1)*gl_hbox, text);
+				}
+				set_clip (TRUE, &saved);
+			}
 		}
 	}
 
@@ -785,11 +858,15 @@ PRIVATE VOID ComputeWorkDO (WINDOWP window, WORD obj_num, RECT *work)
 	SET_P		akt = Akt(window);
 	RECT		*scroll = &window->scroll;
 	WORD		h = gl_hbox;
+	STAT_P status = Status(window);
+	WORD rows = ec4_point_rows (window, status);
+	WORD footer = ec4_footer_top (window, status, rows);
 	
 	work->x = scroll->x ;
 	work->y = scroll->y + h * (obj_num + 1);
 	work->w = scroll->w;
 	work->h = h;
+	if (rows > 0 && work->y + h > footer) work->h = 0;
 } /* ComputeWorkDO */
 
 PRIVATE VOID create_displayobs (WINDOWP window)
@@ -954,7 +1031,7 @@ PRIVATE	RTMCLASSP create (VOID)
 		module->precalc			= precalc;
 		module->message			= message;
 		module->create				= create;
-		module->destroy			= destroy_obj;
+		module->destroy			= destroy_ec4;
 		module->test				= test_obj;
 	
 		module->setup_length			= sizeof(SETUP);

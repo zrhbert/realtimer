@@ -288,6 +288,22 @@ typedef struct polygon {
 } POLYGON;
 
 typedef struct soundobj *SO_P;
+typedef struct ed4point
+{
+	LONG time;
+	WORD x, y, z, volume;
+} ED4POINT;
+
+typedef struct ed4path
+{
+	WORD refs, count;
+	ED4POINT points[1];
+} ED4PATH;
+
+#define ED4_PATH_MAX 64
+#define ED4_MOTION_SPEED 0
+#define ED4_MOTION_PATH 1
+
 typedef struct soundobj
 {
 	/* Dieser Typ wird zum speichern der Sound-Objekte im ED4 benutzt */
@@ -308,10 +324,19 @@ typedef struct soundobj
 	SO_P		next;							/* Zeiger auf n„chsten Event */
 	SO_P		prev;							/* Zeiger auf vorigen Event */
 	LONG		sequence;
+	WORD		motion;
+	ED4PATH		*path;
 #if false
     VOID		*set_speed (SO_P so, FLOAT speed);
 #endif
 } SOUNDOBJ;	/* Enth„lt alle Parameter eines ED4-Sound Objektes */
+
+GLOBAL ED4PATH *ed4_path_new (CONST ED4POINT *points, WORD count);
+GLOBAL ED4PATH *ed4_path_retain (ED4PATH *path);
+GLOBAL VOID ed4_path_release (ED4PATH *path);
+GLOBAL VOID ed4_cue_copy (SOUNDOBJ *dest, CONST SOUNDOBJ *source);
+GLOBAL BOOLEAN ed4_path_valid (CONST ED4POINT *points, WORD count);
+GLOBAL BOOLEAN ed4_path_at (CONST ED4PATH *path, LONG time, ED4POINT *point);
 
 typedef VOID (UpdateFieldFn) (struct window* window, WORD obj, LONG value);
 

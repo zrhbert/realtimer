@@ -297,6 +297,7 @@ LOCAL VOID	TextDefaultSO (DISPOBJP dispobj);
 LOCAL VOID	StartSO	(DISPOBJP dispobj);
 LOCAL VOID	FinishSO	(DISPOBJP dispobj);
 LOCAL VOID 	DrawSO	(DISPOBJP dispobj);
+LOCAL VOID	DeleteSO (DISPOBJP dispobj);
 
 LOCAL VOID	CreateArea	(DISPOBJP dispobj, WORD type, WORD mode);
 LOCAL VOID 	DrawArea		(DISPOBJP dispobj);
@@ -1200,9 +1201,29 @@ LOCAL VOID FinishText (DISPOBJP dispobj)
 	dispobj->new = FALSE;
 } /* FinishText */;
 
+LOCAL VOID FrameText (RECT *area)
+{
+	WORD border[10];
+	border[0] = area->x - 1; border[1] = area->y - 1;
+	border[2] = area->x + area->w - 1; border[3] = border[1];
+	border[4] = border[2]; border[5] = area->y + area->h - 1;
+	border[6] = border[0]; border[7] = border[5];
+	border[8] = border[0]; border[9] = border[1];
+	line_default (vdi_handle);
+	v_pline (vdi_handle, 5, border);
+}
+
+LOCAL VOID DividerText (WORD x, RECT *area)
+{
+	WORD line[4];
+	line[0] = line[2] = x;
+	line[1] = area->y - 1; line[3] = area->y + area->h - 1;
+	v_pline (vdi_handle, 2, line);
+}
+
 LOCAL VOID DrawText (DISPOBJP dispobj)
 {
-	WORD			x;	
+	WORD			x, attributes[10], offset = 0, width = 0, dividers[MAXPOS];
 	POINT_2D		p;
 	TEXTSTATP	status = &dispobj->status->text;
 	LONGSTR		s;
@@ -1225,13 +1246,25 @@ LOCAL VOID DrawText (DISPOBJP dispobj)
 		if (status->mode & TextClear) clr_area (&clear);
 		dispobj->text_default (dispobj);
 		if (status->mode & TextInset) { p.x++; p.y += 2; }
+		if (status->mode & TextDividers)
+		{
+			vqt_attributes (vdi_handle, attributes);
+			width = attributes[6];
+		}
+		if (status->mode & TextPad) p.x += TEXT_PAD;
+		for (x = 0; x < MAXPOS; x++) dividers[x] = 0;
 	
 		/* Concatenate all valid strings */
 		sprintf (s, "");
 		for (x = 0; x < MAXPOS; x++)
 		{
 			if (dispobj->text[x])
+			{
+				if ((status->mode & TextDividers) && x && offset && status->text[x][0] == ' ')
+					dividers[x] = p.x + offset * width + width / 2;
 				strcat (s, status->text[x]);
+				offset += strlen (status->text[x]);
+			}
 		} /* for */
 
 		/* Print the long string */
@@ -1239,6 +1272,11 @@ LOCAL VOID DrawText (DISPOBJP dispobj)
 			vst_color (vdi_handle, dispobj->uni[0] ? signal_color (dispobj->uni[0] - 1) : BLACK);
 		v_gtext( vdi_handle, p.x, p.y, s);
 		if (status->mode & TextColor) vst_color (vdi_handle, BLACK);
+		if (status->mode & TextFrame) FrameText (&clear);
+		else if (status->mode & TextDividers) line_default (vdi_handle);
+		if (status->mode & TextDividers)
+			for (x = 1; x < MAXPOS; x++)
+				if (dividers[x]) DividerText (dividers[x], &clear);
 	} /* if */
 
 } /* DrawText */
@@ -1513,6 +1551,7 @@ GLOBAL DISPOBJP CreateSODispobj (WINDOWP parent, WORD type, WORD mode, RECT *are
 		dispobj->set_uni		= SetUniSO;
 		dispobj->set_type		= SetTypeSO;
 		dispobj->reset			= ResetSO;
+		dispobj->delete		= DeleteSO;
 				
 		/* Default Values */
 		if (area) dispobj->set_work (dispobj, area);
@@ -1567,7 +1606,7 @@ LOCAL BOOL	SetUniSO	(DISPOBJP dispobj, INT id, LONG uni)
 	{
 		case DOUniSOEvent:
 			/* Kopiere Objekt Info */
-			status->event = *event;
+			ed4_cue_copy (&status->event, event);
 			dispobj->new = TRUE;
 			break;
 		case DOUniSOSelected:
@@ -1614,9 +1653,13 @@ LOCAL VOID StartSO (DISPOBJP dispobj)
 	          (event->entry_time / 60000L) % 60, (event->entry_time / 1000L) % 60, event->entry_time % 1000L);
 	snprintf (exit, sizeof (exit), "%02ld:%02ld:%02ld:%03ld", event->exit_time / 3600000L,
 	          (event->exit_time / 60000L) % 60, (event->exit_time / 1000L) % 60, event->exit_time % 1000L);
-	snprintf (text, sizeof (status->text), "%-4ld %-12s %-12s %-12s %-5.1f %-3d %-4d %-5.0f %-5.0f",
-	          event->sequence, cue, entry, exit, event->speed.z, event->input_ch[0] + 1,
-	          event->volume, event->position[0].x, event->position[0].y);
+	if (event->motion == ED4_MOTION_PATH && event->path)
+		snprintf (text, sizeof (status->text), "%-4ld %-12s %-12s %-12s Path %-2d pts  Ch %-3d",
+		          event->sequence, cue, entry, exit, event->path->count, event->input_ch[0] + 1);
+	else
+		snprintf (text, sizeof (status->text), "%-4ld %-12s %-12s %-12s %-5.1f %-3d %-4d %-5.0f %-5.0f",
+		          event->sequence, cue, entry, exit, event->speed.z, event->input_ch[0] + 1,
+		          event->volume, event->position[0].x, event->position[0].y);
 	
 } /* StartSO */
 
@@ -1627,12 +1670,19 @@ LOCAL VOID FinishSO (DISPOBJP dispobj)
 	dispobj->new = FALSE;
 } /* FinishSO */;
 
+LOCAL VOID DeleteSO (DISPOBJP dispobj)
+{
+	ed4_path_release (dispobj->status->sound.event.path);
+	dispobj->status->sound.event.path = NULL;
+	DeleteDispobj (dispobj);
+}
+
 LOCAL VOID DrawSO (DISPOBJP dispobj)
 {
 	SOSTATP	status = &dispobj->status->sound;
 	BOOL			new = dispobj->new;
 
-	if (new)
+	if (new && dispobj->work.h > 0 && dispobj->work.w > 0)
 	{
 		clr_area (&dispobj->work);
 		dispobj->text_default (dispobj);

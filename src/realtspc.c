@@ -58,6 +58,70 @@
 #include "export.h"
 #include "realtspc.h"
 
+GLOBAL ED4PATH *ed4_path_new (CONST ED4POINT *points, WORD count)
+{
+	ED4PATH *path;
+	if (count < 0 || count > ED4_PATH_MAX) return NULL;
+	path = mem_alloc (sizeof (ED4PATH) + (count > 1 ? (LONG)(count - 1) * sizeof (ED4POINT) : 0));
+	if (!path) return NULL;
+	path->refs = 1; path->count = count;
+	if (count) memcpy (path->points, points, (LONG)count * sizeof (ED4POINT));
+	return path;
+}
+
+GLOBAL ED4PATH *ed4_path_retain (ED4PATH *path)
+{
+	if (path) path->refs++;
+	return path;
+}
+
+GLOBAL VOID ed4_path_release (ED4PATH *path)
+{
+	if (path && --path->refs == 0) mem_free (path);
+}
+
+GLOBAL VOID ed4_cue_copy (SOUNDOBJ *dest, CONST SOUNDOBJ *source)
+{
+	ED4PATH *path;
+	if (dest == source) return;
+	path = ed4_path_retain (source->path);
+	ed4_path_release (dest->path);
+	*dest = *source;
+	dest->path = path;
+}
+
+GLOBAL BOOLEAN ed4_path_valid (CONST ED4POINT *points, WORD count)
+{
+	WORD i;
+	if (count < 2 || count > ED4_PATH_MAX) return FALSE;
+	for (i = 0; i < count; i++)
+		if (points[i].time < 0 || (i && points[i].time <= points[i - 1].time) ||
+		    points[i].x < -MAXKOOR || points[i].x > MAXKOOR ||
+		    points[i].y < -MAXKOOR || points[i].y > MAXKOOR ||
+		    points[i].z < -MAXKOOR || points[i].z > MAXKOOR ||
+		    points[i].volume < 0 || points[i].volume > 127) return FALSE;
+	return TRUE;
+}
+
+GLOBAL BOOLEAN ed4_path_at (CONST ED4PATH *path, LONG time, ED4POINT *point)
+{
+	CONST ED4POINT *a, *b;
+	WORD i;
+	LONG elapsed, span;
+	if (!path || path->count < 2 || time < path->points[0].time ||
+	    time > path->points[path->count - 1].time) return FALSE;
+	for (i = 1; i < path->count && time > path->points[i].time; i++);
+	if (time == path->points[i].time) { *point = path->points[i]; return TRUE; }
+	a = &path->points[i - 1]; b = &path->points[i];
+	elapsed = time - a->time; span = b->time - a->time;
+	point->time = time;
+	point->x = a->x + ((LONG)(b->x - a->x) * elapsed) / span;
+	point->y = a->y + ((LONG)(b->y - a->y) * elapsed) / span;
+	point->z = a->z + ((LONG)(b->z - a->z) * elapsed) / span;
+	point->volume = a->volume + ((LONG)(b->volume - a->volume) * elapsed) / span;
+	return TRUE;
+}
+
 #if XRSC_CREATE
 #include "spc_mod.rsh"
 #include "spc_mod.rh"

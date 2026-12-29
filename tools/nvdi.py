@@ -4,6 +4,51 @@
 import os
 from pathlib import Path
 import shutil
+import errno
+import tempfile
+
+
+def same_contents(source, destination):
+    if not destination.is_file() or source.stat().st_size != destination.stat().st_size:
+        return False
+    try:
+        right = destination.open("rb")
+    except PermissionError:
+        return False
+    with source.open("rb") as left, right:
+        while True:
+            a, b = left.read(65536), right.read(65536)
+            if a != b:
+                return False
+            if not a:
+                return True
+
+
+def copy_font(source, destination):
+    source, destination = Path(source), Path(destination)
+    if same_contents(source, destination):
+        return destination
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    fd, name = tempfile.mkstemp(prefix=".nvdi-", dir=destination.parent)
+    temporary = Path(name)
+    try:
+        with os.fdopen(fd, "wb") as out, source.open("rb") as inp:
+            shutil.copyfileobj(inp, out)
+        shutil.copymode(source, temporary)
+        os.utime(temporary, ns=(source.stat().st_atime_ns, source.stat().st_mtime_ns))
+        try:
+            os.replace(temporary, destination)
+        except PermissionError as error:
+            if error.errno != errno.EPERM or not destination.exists():
+                raise
+            # APFS can refuse to open an existing compressed file for writing.
+            # Replacing its directory entry does not require opening that file.
+            destination.unlink()
+            os.replace(temporary, destination)
+    finally:
+        if temporary.exists():
+            temporary.unlink()
+    return destination
 
 
 def source(folder=None):
@@ -44,7 +89,7 @@ def install(root, folder, machine, color):
     shutil.copyfile(gems / driver, root / "GEMSYS" / "SCREEN.SYS")
     fonts = folder / "BTFONTS"
     if fonts.is_dir():
-        shutil.copytree(fonts, root / "BTFONTS", dirs_exist_ok=True)
+        shutil.copytree(fonts, root / "BTFONTS", dirs_exist_ok=True, copy_function=copy_font)
 
 
 def prepare(workspace, drive, program, folder, machine, color):

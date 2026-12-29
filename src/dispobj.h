@@ -115,8 +115,13 @@ enum TextMode
 	TextValue = 16,  /* Format slot zero from an explicit value, not a VAR */
 	TextColor = 32,
 	TextLarge = 64,
-	TextBounded = 128
+	TextBounded = 128,
+	TextFrame = 256,
+	TextDividers = 512,
+	TextPad = 1024
 };
+
+#define TEXT_PAD 3
 
 enum TypeObject
 {

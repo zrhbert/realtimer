@@ -41,6 +41,8 @@ WDIALOG conflicts. The default drive is `build/hatari-nvdi`; it is ignored
 by Git and retains setup changes between runs. `--nvdi DIR` selects another
 package; `--nvdi-drive DIR` selects another drive. Without extended VDI,
 `--nvdi` uses native TT monochrome unless `--color` is given.
+Repeated launches repair missing or damaged font copies without overwriting
+valid ones; macOS compressed destination files are replaced atomically.
 
 ## ShirazMCP — Hatari debugging in VS Code
 
